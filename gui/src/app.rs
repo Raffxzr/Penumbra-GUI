@@ -271,6 +271,57 @@ pub enum AppMsg {
     DispatchFormatPartition {
         partition: String,
     },
+    RequestReadDeviceKeys,
+    RequestReadEfuses,
+    DispatchReadEfuses {
+        output_file: PathBuf,
+    },
+    RequestWriteEfuses,
+    ConfirmWriteEfuses {
+        input_file: PathBuf,
+    },
+    DispatchWriteEfuses {
+        input_file: PathBuf,
+    },
+    RequestXFlashRsc {
+        partition: String,
+    },
+    ConfirmXFlashRsc {
+        partition: String,
+        input_file: PathBuf,
+    },
+    DispatchXFlashRsc {
+        partition: String,
+        input_file: PathBuf,
+    },
+    RequestCrashToBrom {
+        exploit: bool,
+    },
+    DispatchCrashToBrom {
+        exploit: bool,
+    },
+    RequestBootPreloader {
+        jump_address: Option<u32>,
+        raw: bool,
+    },
+    ConfirmBootPreloader {
+        file: PathBuf,
+        jump_address: Option<u32>,
+        raw: bool,
+    },
+    DispatchBootPreloader {
+        file: PathBuf,
+        jump_address: Option<u32>,
+        raw: bool,
+    },
+    RequestPatchDaFile,
+    SelectPatchDaOutput {
+        input_path: PathBuf,
+    },
+    DispatchPatchDaFile {
+        input_path: PathBuf,
+        output_path: PathBuf,
+    },
     SetLogFilter(LogFilter),
     ClearLogs,
     CopyLogs,
@@ -1540,7 +1591,24 @@ impl Component for PenumbraApp {
             | AppMsg::RequestSavePgpt
             | AppMsg::ExportPgptToPath(_)
             | AppMsg::RequestFormatPartition { .. }
-            | AppMsg::DispatchFormatPartition { .. } => {}
+            | AppMsg::DispatchFormatPartition { .. }
+            | AppMsg::RequestReadDeviceKeys
+            | AppMsg::RequestReadEfuses
+            | AppMsg::DispatchReadEfuses { .. }
+            | AppMsg::RequestWriteEfuses
+            | AppMsg::ConfirmWriteEfuses { .. }
+            | AppMsg::DispatchWriteEfuses { .. }
+            | AppMsg::RequestXFlashRsc { .. }
+            | AppMsg::ConfirmXFlashRsc { .. }
+            | AppMsg::DispatchXFlashRsc { .. }
+            | AppMsg::RequestCrashToBrom { .. }
+            | AppMsg::DispatchCrashToBrom { .. }
+            | AppMsg::RequestBootPreloader { .. }
+            | AppMsg::ConfirmBootPreloader { .. }
+            | AppMsg::DispatchBootPreloader { .. }
+            | AppMsg::RequestPatchDaFile
+            | AppMsg::SelectPatchDaOutput { .. }
+            | AppMsg::DispatchPatchDaFile { .. } => {}
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;

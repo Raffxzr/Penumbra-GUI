@@ -3,6 +3,7 @@
 pub mod advanced_memory;
 pub mod advanced_offset;
 pub mod advanced_slots;
+pub mod advanced_tools;
 pub mod bootloader_view;
 pub mod confirm_dialog;
 pub mod device_info_view;
