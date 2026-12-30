@@ -100,6 +100,7 @@ pub enum AppMsg {
     ClearLogs,
     CopyLogs,
     SaveLogs,
+    ExportLogsToPath(PathBuf),
     WorkerEvent(WorkerOutput),
     LogReceived(LogEntry),
 }
@@ -749,9 +750,56 @@ impl Component for PenumbraApp {
                 }
                 self.log_entries.push(entry);
             }
+            AppMsg::SetLogFilter(filter) => {
+                self.log_filter = filter;
+            }
             AppMsg::ClearLogs => {
                 self.log_entries.clear();
                 logger::clear_log_buffer();
+            }
+            AppMsg::CopyLogs => {
+                let text: String = self
+                    .log_entries
+                    .iter()
+                    .filter(|e| e.severity.matches_filter(self.log_filter))
+                    .map(LogEntry::format_line)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if let Some(display) = gdk::Display::default() {
+                    display.clipboard().set_text(&text);
+                    self.show_toast("Copied visible logs to clipboard.");
+                }
+            }
+            AppMsg::SaveLogs => {
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Save Penumbra Log")
+                    .initial_name("penumbra-gui.log")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.save(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(path) = file.path()
+                    {
+                        sender.input(AppMsg::ExportLogsToPath(path));
+                    }
+                });
+            }
+            AppMsg::ExportLogsToPath(path) => {
+                let filtered: Vec<LogEntry> = self
+                    .log_entries
+                    .iter()
+                    .filter(|e| e.severity.matches_filter(self.log_filter))
+                    .cloned()
+                    .collect();
+                match logger::export_entries_to_file(&path, &filtered) {
+                    Ok(()) => {
+                        self.show_toast(&format!("Saved log to {}", path.display()));
+                    }
+                    Err(err) => {
+                        self.show_toast(&format!("Failed to save log: {err}"));
+                    }
+                }
             }
             _ => {}
         }
@@ -831,6 +879,7 @@ impl Component for PenumbraApp {
             &self.log_entries,
             self.log_filter,
             self.session.da_log_level,
+            self.session.usb_log,
         );
         self.secondary_views.device_info.update(self.devinfo.as_ref());
     }
