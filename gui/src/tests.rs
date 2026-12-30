@@ -7,33 +7,40 @@ use penumbra::port::ConnectionType;
 
 use crate::config::{AntumbraConfig, GuiConfig};
 use crate::models::{
+    BootSlotOption,
     BootloaderAction,
     DaLogLevelOption,
     DevInfoView,
     DeviceConnectionState,
+    DeviceKeysReport,
     FileValidationState,
     LogEntry,
     LogFilter,
     LogSeverity,
+    PartitionRow,
     PortBackendOption,
     QueueItem,
     QueueItemStatus,
     RpmbRegionOption,
+    StorageSectionOption,
     StorageView,
     TransferProgress,
     WindowButtonPosition,
     WindowButtonStyle,
     WindowControlsConfig,
+    WorkspaceRoute,
     build_decoration_layout,
     format_bytes_mib,
     format_duration_mmss,
+    format_hex_dump,
+    format_pgpt_dump,
     format_throughput_mbs,
     parse_optional_hex_u16,
     parse_optional_u32_decimal,
     parse_u32_decimal,
     shorten_hex,
 };
-use crate::validators::{auth, da, preloader, scatter};
+use crate::validators::{auth, da, numeric, preloader, scatter};
 
 #[test]
 fn da_validator_rejects_empty_and_corrupt_bytes() {
@@ -459,4 +466,103 @@ fn device_info_full_report_formats_hardware_and_storage_details() {
     assert!(report.contains("SBC=ON SLA=OFF DAA=ON"));
     assert!(report.contains("Storage Type: EMMC (block size 512 bytes)"));
     assert!(report.contains("Storage CID: AABBCCDD11223344"));
+}
+
+#[test]
+fn numeric_hex_and_decimal_parsers_handle_valid_and_invalid_inputs() {
+    assert_eq!(numeric::parse_u64_hex_or_dec("0", "Offset"), Ok(0));
+    assert_eq!(numeric::parse_u64_hex_or_dec("4096", "Offset"), Ok(4096));
+    assert_eq!(numeric::parse_u64_hex_or_dec("0x10_00", "Offset"), Ok(0x1000));
+    assert_eq!(numeric::parse_u64_hex_or_dec("0XFF", "Offset"), Ok(255));
+    assert!(numeric::parse_u64_hex_or_dec("", "Offset").is_err());
+    assert!(numeric::parse_u64_hex_or_dec("-4", "Offset").is_err());
+    assert!(numeric::parse_u64_hex_or_dec("0x", "Offset").is_err());
+    assert!(numeric::parse_u64_hex_or_dec("0xZZ", "Offset").is_err());
+
+    assert!(numeric::parse_positive_u64_hex_or_dec("0", "Length").is_err());
+    assert_eq!(numeric::parse_positive_u64_hex_or_dec("0x400", "Length"), Ok(1024));
+
+    assert_eq!(
+        numeric::parse_u32_hex_or_dec("0xFFFF_FFFF", "Value"),
+        Ok(u32::MAX)
+    );
+    assert!(numeric::parse_u32_hex_or_dec("0x1_0000_0000", "Value").is_err());
+
+    assert_eq!(numeric::parse_optional_u32_hex_or_dec("  ", "Jump"), Ok(None));
+    assert_eq!(
+        numeric::parse_optional_u32_hex_or_dec("0x201000", "Jump"),
+        Ok(Some(0x201000))
+    );
+}
+
+#[test]
+fn advanced_range_register_peek_and_boot_pl_validators_enforce_bounds() {
+    assert!(numeric::validate_offset_range(0x1000, 0x2000, Some(0x4000)).is_ok());
+    assert!(numeric::validate_offset_range(0x1000, 0, Some(0x4000)).is_err());
+    assert!(numeric::validate_offset_range(u64::MAX - 8, 16, None).is_err());
+    assert!(numeric::validate_offset_range(0x3000, 0x2000, Some(0x4000)).is_err());
+
+    assert_eq!(numeric::validate_register_address(0x1000_A000), Ok(0x1000_A000));
+    let misaligned = numeric::validate_register_address(0x1000_A002).unwrap_err();
+    assert!(misaligned.contains("0x1000A000"));
+
+    assert!(numeric::validate_peek_preview_length(0).is_err());
+    assert!(numeric::validate_peek_preview_length(numeric::MAX_PEEK_PREVIEW_BYTES).is_ok());
+    assert!(numeric::validate_peek_preview_length(numeric::MAX_PEEK_PREVIEW_BYTES + 1).is_err());
+
+    assert!(numeric::validate_boot_pl_args(false, false, None).is_err());
+    assert!(numeric::validate_boot_pl_args(true, true, None).is_err());
+    assert!(numeric::validate_boot_pl_args(true, true, Some(0x201000)).is_ok());
+    assert!(numeric::validate_boot_pl_args(true, false, None).is_ok());
+}
+
+#[test]
+fn advanced_formatters_and_option_enums_work_cleanly() {
+    for sec in StorageSectionOption::ALL {
+        assert_eq!(StorageSectionOption::from_index(sec.to_index()), sec);
+    }
+    assert_eq!(
+        BootSlotOption::from_boot_partition(BootSlotOption::A.to_boot_partition()),
+        BootSlotOption::A
+    );
+    assert_eq!(
+        BootSlotOption::from_boot_partition(BootSlotOption::B.to_boot_partition()),
+        BootSlotOption::B
+    );
+    assert!(!WorkspaceRoute::Advanced.requires_device());
+    assert!(WorkspaceRoute::Partitions.requires_device());
+
+    assert_eq!(format_hex_dump(0x1000, &[], 64), "(0 bytes)");
+    let dump = format_hex_dump(0x1000, b"Hello\x00World!", 8);
+    assert!(dump.contains("0x00001000"));
+    assert!(dump.contains("48 65 6C 6C 6F 00 57 6F"));
+    assert!(dump.contains("showing 8 of 12 bytes"));
+
+    assert_eq!(format_pgpt_dump(&[]), "Partition table is empty.");
+    let pgpt = format_pgpt_dump(&[PartitionRow {
+        name: "boot_a".to_string(),
+        address: 0x40000,
+        size: 32 * 1024 * 1024,
+        section: "EMMC-USER".to_string(),
+        selected: false,
+    }]);
+    assert!(pgpt.contains("boot_a"));
+    assert!(pgpt.contains("0x0000000000040000"));
+    assert!(pgpt.contains("EMMC-USER"));
+
+    let keys = DeviceKeysReport {
+        sec_fuse: 0x0000_0007,
+        soc_id_hex: "1122".to_string(),
+        hrid_hex: "3344".to_string(),
+        meid_hex: "5566".to_string(),
+        pubk_hex: "7788".to_string(),
+        rpmb_key_hex: "AA".to_string(),
+        fde_key_hex: "BB".to_string(),
+        tee_key_hex: "CC".to_string(),
+        rot_key_hex: "DD".to_string(),
+    };
+    let text = keys.format_report();
+    assert!(text.contains("SEC Fuse   : 0x00000007"));
+    assert!(text.contains("RPMB Key   : AA"));
+    assert!(text.contains("ROT Key    : DD"));
 }
