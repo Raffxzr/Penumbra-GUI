@@ -1792,31 +1792,515 @@ impl Component for PenumbraApp {
                     output_path,
                 });
             }
-            AppMsg::RequestWriteOffset { .. }
-            | AppMsg::ConfirmWriteOffset { .. }
-            | AppMsg::DispatchWriteOffset { .. }
-            | AppMsg::RequestEraseOffset { .. }
-            | AppMsg::DispatchEraseOffset { .. }
-            | AppMsg::RequestPokeMemory { .. }
-            | AppMsg::ConfirmPokeMemory { .. }
-            | AppMsg::DispatchPokeMemory { .. }
-            | AppMsg::RequestPoke32 { .. }
-            | AppMsg::DispatchPoke32 { .. }
-            | AppMsg::RequestSetActiveSlot(_)
-            | AppMsg::DispatchSetActiveSlot(_)
-            | AppMsg::RequestFormatPartition { .. }
-            | AppMsg::DispatchFormatPartition { .. }
-            | AppMsg::RequestWriteEfuses
-            | AppMsg::ConfirmWriteEfuses { .. }
-            | AppMsg::DispatchWriteEfuses { .. }
-            | AppMsg::RequestXFlashRsc { .. }
-            | AppMsg::ConfirmXFlashRsc { .. }
-            | AppMsg::DispatchXFlashRsc { .. }
-            | AppMsg::RequestCrashToBrom { .. }
-            | AppMsg::DispatchCrashToBrom { .. }
-            | AppMsg::RequestBootPreloader { .. }
-            | AppMsg::ConfirmBootPreloader { .. }
-            | AppMsg::DispatchBootPreloader { .. } => {}
+            AppMsg::RequestWriteOffset {
+                section,
+                address,
+                length,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title(format!("Select Binary File for Write Offset 0x{address:X}"))
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.open(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(input_file) = file.path()
+                    {
+                        sender.input(AppMsg::ConfirmWriteOffset {
+                            section,
+                            address,
+                            length,
+                            input_file,
+                        });
+                    }
+                });
+            }
+            AppMsg::ConfirmWriteOffset {
+                section,
+                address,
+                length,
+                input_file,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let file_name = input_file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| input_file.display().to_string());
+                let prompt = DestructivePrompt {
+                    heading: format!("Write Raw Flash Offset 0x{address:X}?"),
+                    body: "Writing directly to a raw flash offset bypasses partition boundaries and can corrupt GPT or bootloaders if the offset or length is wrong."
+                        .to_string(),
+                    confirm_label: "Write Offset".to_string(),
+                    backend_note: "Executes dev.write_offset() and reloads GPT afterwards."
+                        .to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: format!("{} @ 0x{address:X}", section.short_label()),
+                        address,
+                        size: length,
+                        section: section.short_label().to_string(),
+                        source_note: Some(file_name),
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchWriteOffset {
+                        section,
+                        address,
+                        length,
+                        input_file,
+                    });
+                });
+            }
+            AppMsg::DispatchWriteOffset {
+                section,
+                address,
+                length,
+                input_file,
+            } => {
+                self.worker.send(WorkerInput::WriteOffset {
+                    section,
+                    address,
+                    length,
+                    input_file,
+                });
+            }
+            AppMsg::RequestEraseOffset {
+                section,
+                address,
+                length,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let prompt = DestructivePrompt {
+                    heading: format!("Erase Raw Flash Offset 0x{address:X}?"),
+                    body: "Erasing a raw flash range permanently destroys all data across the specified bytes without partition boundary checks."
+                        .to_string(),
+                    confirm_label: "Erase Offset".to_string(),
+                    backend_note: "Executes dev.erase_offset() and reloads GPT afterwards."
+                        .to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: format!("{} @ 0x{address:X}", section.short_label()),
+                        address,
+                        size: length,
+                        section: section.short_label().to_string(),
+                        source_note: None,
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchEraseOffset {
+                        section,
+                        address,
+                        length,
+                    });
+                });
+            }
+            AppMsg::DispatchEraseOffset {
+                section,
+                address,
+                length,
+            } => {
+                self.worker.send(WorkerInput::EraseOffset {
+                    section,
+                    address,
+                    length,
+                });
+            }
+            AppMsg::RequestPokeMemory { address } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title(format!("Select Binary Payload to Poke at 0x{address:08X}"))
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.open(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(input_file) = file.path()
+                    {
+                        sender.input(AppMsg::ConfirmPokeMemory {
+                            address,
+                            input_file,
+                        });
+                    }
+                });
+            }
+            AppMsg::ConfirmPokeMemory {
+                address,
+                input_file,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let size = std::fs::metadata(&input_file).map(|m| m.len()).unwrap_or(0);
+                let file_name = input_file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| input_file.display().to_string());
+                let prompt = DestructivePrompt {
+                    heading: format!("Poke Memory at 0x{address:08X}?"),
+                    body: "Writing arbitrary bytes to live SoC memory can crash the Download Agent or alter hardware state immediately."
+                        .to_string(),
+                    confirm_label: "Poke Memory".to_string(),
+                    backend_note: "Executes dev.poke() using DA extensions.".to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: format!("MEM 0x{address:08X}"),
+                        address,
+                        size,
+                        section: "RAM / MMIO".to_string(),
+                        source_note: Some(file_name),
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchPokeMemory {
+                        address,
+                        input_file,
+                    });
+                });
+            }
+            AppMsg::DispatchPokeMemory {
+                address,
+                input_file,
+            } => {
+                self.worker.send(WorkerInput::PokeMemory {
+                    address,
+                    input_file,
+                });
+            }
+            AppMsg::RequestPoke32 { address, value } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let prompt = DestructivePrompt {
+                    heading: format!("Write Register 0x{address:08X}?"),
+                    body: "Writing to a 32-bit hardware register changes SoC peripheral or security state immediately and may hang the session."
+                        .to_string(),
+                    confirm_label: "Write Register".to_string(),
+                    backend_note: "Executes dev.write_register() using DA extensions.".to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: format!("REG 0x{address:08X}"),
+                        address: 0,
+                        size: 0,
+                        section: "32-bit Register".to_string(),
+                        source_note: Some(format!("value = 0x{value:08X} ({value})")),
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchPoke32 { address, value });
+                });
+            }
+            AppMsg::DispatchPoke32 { address, value } => {
+                self.busy = true;
+                self.worker
+                    .send(WorkerInput::PokeRegister32 { address, value });
+            }
+            AppMsg::RequestSetActiveSlot(slot) => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let prompt = DestructivePrompt {
+                    heading: format!("Switch Active Boot Slot to {}?", slot.label()),
+                    body: "Modifying BootControl in misc/para changes which OS slot boots on the next restart. Switching to an unpopulated or broken slot can cause a bootloop."
+                        .to_string(),
+                    confirm_label: format!("Switch to {}", slot.label()),
+                    backend_note: "Updates BootControl metadata and writes to misc/para."
+                        .to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: "BootControl (misc / para)".to_string(),
+                        address: 0,
+                        size: 0,
+                        section: "A/B Slot".to_string(),
+                        source_note: Some(format!("target = {}", slot.label())),
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchSetActiveSlot(slot));
+                });
+            }
+            AppMsg::DispatchSetActiveSlot(slot) => {
+                self.busy = true;
+                self.worker.send(WorkerInput::SetActiveSlot(slot));
+            }
+            AppMsg::RequestFormatPartition { partition } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let matched = self
+                    .partitions
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(&partition));
+                let target = match matched {
+                    Some(row) => DestructiveTarget {
+                        name: row.name.clone(),
+                        address: row.address,
+                        size: row.size,
+                        section: row.section.clone(),
+                        source_note: Some("FULL FORMAT".to_string()),
+                    },
+                    None => DestructiveTarget {
+                        name: partition.clone(),
+                        address: 0,
+                        size: 0,
+                        section: "Active-slot lookup".to_string(),
+                        source_note: Some("FULL FORMAT".to_string()),
+                    },
+                };
+
+                let prompt = DestructivePrompt {
+                    heading: format!("Permanently Format Partition '{}'?", partition),
+                    body: "WARNING: Formatting permanently erases EVERY byte on this partition and cannot be undone. All user files, encryption keys, or system images stored in this partition will be lost."
+                        .to_string(),
+                    confirm_label: "Format Permanently".to_string(),
+                    backend_note: "Resolves active A/B partition via dev.get_partition_active() and runs dev.erase_partition()."
+                        .to_string(),
+                    targets: vec![target],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchFormatPartition { partition });
+                });
+            }
+            AppMsg::DispatchFormatPartition { partition } => {
+                self.worker.send(WorkerInput::FormatPartition { partition });
+            }
+            AppMsg::RequestWriteEfuses => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Select eFuse Input Binary (PERMANENT HARDWARE WRITE)")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.open(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(input_file) = file.path()
+                    {
+                        sender.input(AppMsg::ConfirmWriteEfuses { input_file });
+                    }
+                });
+            }
+            AppMsg::ConfirmWriteEfuses { input_file } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let size = std::fs::metadata(&input_file).map(|m| m.len()).unwrap_or(0);
+                let file_name = input_file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| input_file.display().to_string());
+                let prompt = DestructivePrompt {
+                    heading: "PERMANENT HARDWARE ACTION: Write eFuses?".to_string(),
+                    body: "EXTREME WARNING: Blowing SoC eFuses is physically permanent and irreversible. Writing wrong data or writing back a read_efuses dump can permanently brick the device with no recovery path."
+                        .to_string(),
+                    confirm_label: "Blow eFuses Permanently".to_string(),
+                    backend_note: "Executes dev.write_efuses() directly on hardware OTP fuses."
+                        .to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: "Hardware OTP eFuses".to_string(),
+                        address: 0,
+                        size,
+                        section: "IRREVERSIBLE".to_string(),
+                        source_note: Some(file_name),
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchWriteEfuses { input_file });
+                });
+            }
+            AppMsg::DispatchWriteEfuses { input_file } => {
+                self.busy = true;
+                self.worker.send(WorkerInput::WriteEfuses { input_file });
+            }
+            AppMsg::RequestXFlashRsc { partition } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title(format!("Select RSC Image for '{partition}'"))
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.open(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(input_file) = file.path()
+                    {
+                        sender.input(AppMsg::ConfirmXFlashRsc {
+                            partition,
+                            input_file,
+                        });
+                    }
+                });
+            }
+            AppMsg::ConfirmXFlashRsc {
+                partition,
+                input_file,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let size = std::fs::metadata(&input_file).map(|m| m.len()).unwrap_or(0);
+                let file_name = input_file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| input_file.display().to_string());
+                let prompt = DestructivePrompt {
+                    heading: format!("Flash XFlash RSC to '{partition}'?"),
+                    body: "Flashing an RSC image overwrites the target partition using XFlash V5 protocol commands. Ensure the image matches your device."
+                        .to_string(),
+                    confirm_label: "Flash RSC".to_string(),
+                    backend_note: "Executes xflash::set_rsc_info() via active V5 DA protocol."
+                        .to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: partition.clone(),
+                        address: 0,
+                        size,
+                        section: "XFlash V5 RSC".to_string(),
+                        source_note: Some(file_name),
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchXFlashRsc {
+                        partition,
+                        input_file,
+                    });
+                });
+            }
+            AppMsg::DispatchXFlashRsc {
+                partition,
+                input_file,
+            } => {
+                self.worker.send(WorkerInput::XFlashRsc {
+                    partition,
+                    input_file,
+                });
+            }
+            AppMsg::RequestCrashToBrom { exploit } => {
+                if self.busy || self.connection_state.is_connected() {
+                    return;
+                }
+                let mode_note = if exploit {
+                    "Preloader crash -> BROM handshake -> BROM exploit"
+                } else {
+                    "Preloader crash -> BROM handshake"
+                };
+                let prompt = DestructivePrompt {
+                    heading: "Crash Device from Preloader into BROM?".to_string(),
+                    body: "This sends a crash payload to the Preloader port and waits for the device to re-enumerate in BootROM mode (0x0E8D:0x0003)."
+                        .to_string(),
+                    confirm_label: "Crash to BROM".to_string(),
+                    backend_note: "Executes PlProtocol::send_da() crash trigger and port.reenumerate()."
+                        .to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: "USB Preloader Port".to_string(),
+                        address: 0,
+                        size: 0,
+                        section: self.session.port_backend.short_label().to_string(),
+                        source_note: Some(mode_note.to_string()),
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchCrashToBrom { exploit });
+                });
+            }
+            AppMsg::DispatchCrashToBrom { exploit } => {
+                self.busy = true;
+                self.worker.send(WorkerInput::CrashToBrom {
+                    backend: self.session.port_backend,
+                    vid: self.session.vid,
+                    pid: self.session.pid,
+                    exploit,
+                });
+            }
+            AppMsg::RequestBootPreloader { jump_address, raw } => {
+                if self.busy || self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Select Preloader or Raw Binary for BROM Boot")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.open(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(path) = file.path()
+                    {
+                        sender.input(AppMsg::ConfirmBootPreloader {
+                            file: path,
+                            jump_address,
+                            raw,
+                        });
+                    }
+                });
+            }
+            AppMsg::ConfirmBootPreloader {
+                file,
+                jump_address,
+                raw,
+            } => {
+                if self.busy || self.connection_state.is_connected() {
+                    return;
+                }
+                let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+                let file_name = file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| file.display().to_string());
+                let addr_note = jump_address
+                    .map(|a| format!("jump = 0x{a:08X}"))
+                    .unwrap_or_else(|| "jump = GFH header default".to_string());
+                let prompt = DestructivePrompt {
+                    heading: "Boot Preloader Payload in BROM?".to_string(),
+                    body: "This runs the BROM exploit, uploads the selected payload to SRAM, and jumps directly to execution in BootROM."
+                        .to_string(),
+                    confirm_label: "Boot Payload".to_string(),
+                    backend_note: "Executes PlProtocol::exploit(), send_da(), and jump_da()."
+                        .to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: file_name,
+                        address: jump_address.unwrap_or(0) as u64,
+                        size,
+                        section: if raw { "Raw BROM" } else { "GFH Preloader" }.to_string(),
+                        source_note: Some(addr_note),
+                    }],
+                };
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchBootPreloader {
+                        file,
+                        jump_address,
+                        raw,
+                    });
+                });
+            }
+            AppMsg::DispatchBootPreloader {
+                file,
+                jump_address,
+                raw,
+            } => {
+                self.busy = true;
+                self.worker.send(WorkerInput::BootPreloader {
+                    backend: self.session.port_backend,
+                    vid: self.session.vid,
+                    pid: self.session.pid,
+                    file,
+                    jump_address,
+                    raw,
+                });
+            }
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
