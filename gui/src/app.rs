@@ -510,7 +510,13 @@ impl Component for PenumbraApp {
                 if self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting) {
                     return;
                 }
-                present_preferences_dialog(root, &self.config, &self.session, &sender);
+                present_preferences_dialog(
+                    root,
+                    &self.config,
+                    self.gui_config.window_controls,
+                    &self.session,
+                    &sender,
+                );
             }
             AppMsg::UpdateWindowControls(window_controls) => {
                 if self.gui_config.window_controls == window_controls {

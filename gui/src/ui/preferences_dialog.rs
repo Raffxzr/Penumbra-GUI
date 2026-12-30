@@ -2,27 +2,128 @@
 
 #![allow(dead_code)]
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use adw::prelude::*;
 use libadwaita as adw;
 use relm4::ComponentSender;
 
 use crate::app::{AppMsg, PenumbraApp};
 use crate::config::AntumbraConfig;
-use crate::models::{DaLogLevelOption, SessionConfig, parse_optional_hex_u16};
+use crate::models::{
+    DaLogLevelOption,
+    SessionConfig,
+    WindowButtonPosition,
+    WindowButtonStyle,
+    WindowControlsConfig,
+    parse_optional_hex_u16,
+};
 
 pub fn present_preferences_dialog(
     window: &adw::ApplicationWindow,
     config: &AntumbraConfig,
+    window_controls: WindowControlsConfig,
     session: &SessionConfig,
     sender: &ComponentSender<PenumbraApp>,
 ) {
     let dialog = adw::PreferencesDialog::builder()
         .title("Auth & Preferences")
         .content_width(520)
-        .content_height(560)
+        .content_height(620)
         .build();
 
     let page = adw::PreferencesPage::new();
+
+    let window_controls_group = adw::PreferencesGroup::builder()
+        .title("Window Controls")
+        .description("Changes apply immediately to the main window and are saved locally.")
+        .build();
+
+    let style_labels: Vec<&str> = WindowButtonStyle::ALL.iter().map(|s| s.label()).collect();
+    let style_model = gtk4::StringList::new(&style_labels);
+    let button_style_row = adw::ComboRow::builder()
+        .title("Button Style")
+        .subtitle("Choose native Adwaita buttons or macOS traffic lights")
+        .model(&style_model)
+        .selected(window_controls.button_style.to_index())
+        .build();
+
+    let position_labels: Vec<&str> = WindowButtonPosition::ALL.iter().map(|p| p.label()).collect();
+    let position_model = gtk4::StringList::new(&position_labels);
+    let button_position_row = adw::ComboRow::builder()
+        .title("Button Position")
+        .subtitle("Place window controls on the sidebar or content header")
+        .model(&position_model)
+        .selected(window_controls.button_position.to_index())
+        .build();
+
+    let custom_position = window_controls.button_position != WindowButtonPosition::System;
+    let show_minimize_row = adw::SwitchRow::builder()
+        .title("Show Minimize Button")
+        .subtitle("Available when Button Position is set to Left or Right")
+        .active(window_controls.show_minimize)
+        .sensitive(custom_position)
+        .build();
+
+    let show_maximize_row = adw::SwitchRow::builder()
+        .title("Show Maximize Button")
+        .subtitle("Available when Button Position is set to Left or Right")
+        .active(window_controls.show_maximize)
+        .sensitive(custom_position)
+        .build();
+
+    window_controls_group.add(&button_style_row);
+    window_controls_group.add(&button_position_row);
+    window_controls_group.add(&show_minimize_row);
+    window_controls_group.add(&show_maximize_row);
+
+    let live_controls = Rc::new(Cell::new(window_controls));
+    {
+        let live_controls = Rc::clone(&live_controls);
+        let sender = sender.clone();
+        button_style_row.connect_selected_notify(move |row| {
+            let mut next = live_controls.get();
+            next.button_style = WindowButtonStyle::from_index(row.selected());
+            live_controls.set(next);
+            sender.input(AppMsg::UpdateWindowControls(next));
+        });
+    }
+    {
+        let live_controls = Rc::clone(&live_controls);
+        let sender = sender.clone();
+        let min_row = show_minimize_row.clone();
+        let max_row = show_maximize_row.clone();
+        button_position_row.connect_selected_notify(move |row| {
+            let mut next = live_controls.get();
+            next.button_position = WindowButtonPosition::from_index(row.selected());
+            let custom = next.button_position != WindowButtonPosition::System;
+            min_row.set_sensitive(custom);
+            max_row.set_sensitive(custom);
+            live_controls.set(next);
+            sender.input(AppMsg::UpdateWindowControls(next));
+        });
+    }
+    {
+        let live_controls = Rc::clone(&live_controls);
+        let sender = sender.clone();
+        show_minimize_row.connect_active_notify(move |row| {
+            let mut next = live_controls.get();
+            next.show_minimize = row.is_active();
+            live_controls.set(next);
+            sender.input(AppMsg::UpdateWindowControls(next));
+        });
+    }
+    {
+        let live_controls = Rc::clone(&live_controls);
+        let sender = sender.clone();
+        show_maximize_row.connect_active_notify(move |row| {
+            let mut next = live_controls.get();
+            next.show_maximize = row.is_active();
+            live_controls.set(next);
+            sender.input(AppMsg::UpdateWindowControls(next));
+        });
+    }
 
     // Online Auth group (AntumbraConfig.auth)
     let auth_group = adw::PreferencesGroup::builder()
@@ -120,6 +221,7 @@ pub fn present_preferences_dialog(
     let actions_group = adw::PreferencesGroup::new();
     actions_group.add(&footer_box);
 
+    page.add(&window_controls_group);
     page.add(&auth_group);
     page.add(&conn_group);
     page.add(&actions_group);
