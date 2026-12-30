@@ -1,0 +1,269 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Penumbra-GUI Adwaita Dark custom tokens and layout overrides (docs/ui-spec.md) */
+
+@define-color accent_bg_color #7c3aed;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #a78bfa;
+
+window.background {
+    background-color: #222226;
+    color: #ffffff;
+}
+
+.navigation-sidebar-pane {
+    background-color: #2e2e32;
+}
+
+.mono {
+    font-family: "Adwaita Mono", monospace;
+    font-size: 12px;
+}
+
+.mono-sm {
+    font-family: "Adwaita Mono", monospace;
+    font-size: 11px;
+}
+
+.dim-meta {
+    color: #b8b8c0;
+    font-size: 12px;
+}
+
+.section-caption {
+    color: #b8b8c0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.brand-accent-text {
+    color: #a78bfa;
+}
+
+button.suggested-action {
+    background-color: #7c3aed;
+    color: #ffffff;
+    border-radius: 6px;
+}
+
+button.suggested-action:hover {
+    background-color: #6d28d9;
+}
+
+button.suggested-action:active {
+    background-color: #5b21b6;
+}
+
+button.destructive-action {
+    background-color: #c01c28;
+    color: #ffffff;
+    border-radius: 6px;
+}
+
+button.destructive-action:hover {
+    background-color: #a51d2d;
+}
+
+button.row-erase-button {
+    background-color: #42272b;
+    color: #ff8a75;
+    border-radius: 6px;
+    padding: 4px 10px;
+}
+
+button.row-erase-button:hover {
+    background-color: #542d33;
+}
+
+button.row-action-button {
+    border-radius: 6px;
+    padding: 4px 10px;
+}
+
+button.brand-link {
+    color: #a78bfa;
+    font-weight: 600;
+}
+
+button:focus-visible,
+row:focus-visible,
+entry:focus-visible,
+searchbar:focus-visible,
+checkbutton:focus-visible {
+    outline: 2px solid #a78bfa;
+    outline-offset: 2px;
+}
+
+.sidebar-status-card {
+    background-color: #303034;
+    border: 1px solid #3e3e44;
+    border-radius: 12px;
+    padding: 12px;
+}
+
+.status-pill {
+    border-radius: 99px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.status-waiting {
+    background-color: #363120;
+    color: #f8e45c;
+}
+
+.status-connecting {
+    background-color: #2d2542;
+    color: #c4b5fd;
+}
+
+.status-connected {
+    background-color: #203329;
+    color: #57e389;
+}
+
+.status-busy {
+    background-color: #2d2044;
+    color: #c4b5fd;
+}
+
+.badge-valid {
+    background-color: #203329;
+    color: #57e389;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.badge-invalid {
+    background-color: #42272b;
+    color: #ff8a75;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.badge-muted {
+    background-color: #36363a;
+    color: #b8b8c0;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.summary-strip {
+    background-color: #303034;
+    border: 1px solid #3e3e44;
+    border-radius: 12px;
+    padding: 14px 16px;
+}
+
+.partition-card {
+    background-color: #303034;
+    border: 1px solid #3e3e44;
+    border-radius: 12px;
+}
+
+.partition-table-header {
+    border-bottom: 1px solid #3e3e44;
+    padding: 8px 12px;
+    color: #b8b8c0;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.partition-table-footer {
+    border-top: 1px solid #3e3e44;
+    padding: 8px 12px;
+    min-height: 40px;
+}
+
+.partition-row {
+    padding: 6px 12px;
+    border-bottom: 1px solid #38383e;
+}
+
+.partition-row-locked {
+    opacity: 0.55;
+}
+
+.active-transfer-card {
+    background-color: #303034;
+    border: 1px solid #7c3aed;
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.active-transfer-card progressbar trough {
+    background-color: #222226;
+    min-height: 8px;
+    border-radius: 4px;
+}
+
+.active-transfer-card progressbar progress {
+    background-color: #7c3aed;
+    min-height: 8px;
+    border-radius: 4px;
+}
+
+.queue-inset {
+    background-color: #26262a;
+    border: 1px solid #3e3e44;
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+
+.log-bar {
+    background-color: #18181b;
+    border-top: 1px solid #3e3e44;
+    padding: 6px 12px;
+    min-height: 38px;
+}
+
+.log-drawer {
+    background-color: #18181b;
+    border-top: 1px solid #3e3e44;
+}
+
+.log-toolbar {
+    background-color: #222226;
+    border-bottom: 1px solid #3e3e44;
+    padding: 6px 12px;
+}
+
+.log-view,
+.log-view text {
+    background-color: #18181b;
+    color: #d4d4dc;
+    font-family: "Adwaita Mono", monospace;
+    font-size: 11px;
+}
+
+.confirm-summary-box {
+    background-color: #26262a;
+    border: 1px solid #3e3e44;
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+
+.security-flag-on {
+    background-color: #363120;
+    color: #f8e45c;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.security-flag-off {
+    background-color: #203329;
+    color: #57e389;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+}

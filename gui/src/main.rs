@@ -10,6 +10,21 @@ use relm4::prelude::*;
 pub const APP_ID: &str = "my.itssho.PenumbraGui";
 pub const APP_ICON_NAME: &str = "penumbra-gui";
 pub const LOGO_PRIMARY_SVG: &[u8] = include_bytes!("../../assets/logo/logo-primary.svg");
+pub const APP_STYLESHEET: &str = include_str!("style.css");
+
+pub fn load_stylesheet() {
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
+
+    let provider = gtk4::CssProvider::new();
+    provider.load_from_string(APP_STYLESHEET);
+    gtk4::style_context_add_provider_for_display(
+        &display,
+        &provider,
+        gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+}
 
 pub fn logo_texture() -> Option<gdk::Texture> {
     let bytes = glib::Bytes::from_static(LOGO_PRIMARY_SVG);
@@ -77,6 +92,7 @@ impl SimpleComponent for BootstrapApp {
         _sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+        load_stylesheet();
         register_app_icon();
 
         let model = Self;
