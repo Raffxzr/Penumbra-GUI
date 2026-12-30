@@ -3,4 +3,5 @@
 pub mod connection;
 pub mod partitions;
 pub mod protocol;
+pub mod rpmb;
 pub mod scatter;

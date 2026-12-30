@@ -24,6 +24,7 @@ use crate::worker::partitions::{
     handle_write_partitions,
 };
 use crate::worker::protocol::{ConnectRequest, WorkerInput, WorkerOutput};
+use crate::worker::rpmb::{handle_erase_rpmb, handle_read_rpmb, handle_write_rpmb};
 use crate::worker::scatter::handle_flash_scatter_items;
 
 const PORT_POLL_INTERVAL: Duration = Duration::from_millis(120);
@@ -306,6 +307,52 @@ fn run_device_session(
                     &mut dev,
                     &mut partitions,
                     &items,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::ReadRpmb {
+                region,
+                start_sector,
+                num_sectors,
+                output_file,
+            } => {
+                handle_read_rpmb(
+                    &mut dev,
+                    region,
+                    start_sector,
+                    num_sectors,
+                    &output_file,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::WriteRpmb {
+                region,
+                start_sector,
+                num_sectors,
+                input_file,
+            } => {
+                handle_write_rpmb(
+                    &mut dev,
+                    region,
+                    start_sector,
+                    num_sectors,
+                    &input_file,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::EraseRpmb {
+                region,
+                start_sector,
+                num_sectors,
+            } => {
+                handle_erase_rpmb(
+                    &mut dev,
+                    region,
+                    start_sector,
+                    num_sectors,
                     out_tx,
                     cancel_flag,
                 );
