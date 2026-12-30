@@ -8,11 +8,13 @@ use penumbra::BootMode;
 use penumbra::activity::Activity;
 
 use crate::models::{
+    BootloaderAction,
     DaLogLevelOption,
     DevInfoView,
     DeviceConnectionState,
     PartitionRow,
     PortBackendOption,
+    RpmbRegionOption,
     TransferProgress,
 };
 
@@ -35,10 +37,19 @@ pub struct PartitionWritePlan {
 }
 
 #[derive(Debug, Clone)]
+pub struct ScatterFlashItem {
+    pub partition_name: String,
+    pub image_path: PathBuf,
+    pub address: u64,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone)]
 pub enum WorkerInput {
     Connect(ConnectRequest),
     Disconnect,
     RefreshPartitions,
+    RefreshStorageInfo,
     ReadPartitions {
         partition_names: Vec<String>,
         output_dir: PathBuf,
@@ -55,6 +66,29 @@ pub enum WorkerInput {
     WriteAllPartitions {
         input_dir: PathBuf,
     },
+    FlashScatterItems {
+        items: Vec<ScatterFlashItem>,
+    },
+    ReadRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+        output_file: PathBuf,
+    },
+    WriteRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+        input_file: PathBuf,
+    },
+    EraseRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+    },
+    SetBootloaderLock {
+        action: BootloaderAction,
+    },
     Reboot(BootMode),
     Shutdown,
     Cancel,
@@ -69,7 +103,12 @@ pub enum WorkerOutput {
         partitions: Vec<PartitionRow>,
         port_name: String,
     },
+    DeviceInfoUpdated(DevInfoView),
     PartitionsUpdated(Vec<PartitionRow>),
+    BootloaderLockUpdated {
+        action: BootloaderAction,
+        message: String,
+    },
     ActivityChanged(Activity),
     TransferStarted(TransferProgress),
     TransferUpdated(TransferProgress),

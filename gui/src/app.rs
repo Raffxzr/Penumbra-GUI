@@ -1005,8 +1005,17 @@ impl Component for PenumbraApp {
                     self.content_stack
                         .set_visible_child_name(route_stack_name(self.route));
                 }
+                WorkerOutput::DeviceInfoUpdated(devinfo) => {
+                    self.devinfo = Some(devinfo);
+                    self.show_toast("Storage and device info refreshed.");
+                }
                 WorkerOutput::PartitionsUpdated(rows) => {
                     self.partitions = rows;
+                }
+                WorkerOutput::BootloaderLockUpdated { message, .. } => {
+                    self.busy = false;
+                    self.status_banner = message.clone();
+                    self.show_toast(&message);
                 }
                 WorkerOutput::ActivityChanged(activity) => {
                     self.active_activity = activity;
