@@ -12,7 +12,7 @@ use crate::models::{DeviceConnectionState, SessionConfig};
 pub struct WaitingViewWidgets {
     pub root: gtk4::ScrolledWindow,
     pub groups_box: gtk4::Box,
-    pub status_page: adw::StatusPage,
+    pub hero_box: gtk4::Box,
     pub enter_da_button: gtk4::Button,
     pub cancel_wait_button: gtk4::Button,
     pub prefs_button: gtk4::Button,
@@ -46,7 +46,7 @@ impl WaitingViewWidgets {
         let prefs_button = gtk4::Button::builder()
             .label("Auth & Preferences")
             .css_classes(["pill"])
-            .tooltip_text("Configure Online Auth endpoint, VID/PID filters, and DA log level")
+            .tooltip_text("Configure Online Auth endpoint, window controls, VID/PID filters, and DA log level")
             .build();
         {
             let sender = sender.clone();
@@ -56,6 +56,7 @@ impl WaitingViewWidgets {
         let cta_row = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .spacing(12)
+            .margin_top(6)
             .halign(gtk4::Align::Center)
             .build();
         cta_row.append(&enter_da_button);
@@ -69,26 +70,47 @@ impl WaitingViewWidgets {
             .css_classes(["dim-meta"])
             .build();
 
-        let hero_actions = gtk4::Box::builder()
+        // Plain box hero avoids nesting AdwStatusPage's internal ScrolledWindow inside root.
+        let hero_box = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
             .spacing(10)
-            .halign(gtk4::Align::Center)
-            .build();
-        hero_actions.append(&cta_row);
-        hero_actions.append(&status_hint);
-
-        let status_page = adw::StatusPage::builder()
-            .title("Connect MediaTek Device")
-            .description(
-                "Power off the device, hold Volume Up or Down, and connect USB to enter BROM or Preloader mode.",
-            )
-            .child(&hero_actions)
-            .vexpand(false)
+            .margin_top(12)
+            .margin_bottom(8)
+            .halign(gtk4::Align::Fill)
             .build();
 
         if let Some(texture) = crate::logo_texture() {
-            status_page.set_paintable(Some(&texture));
+            let logo = gtk4::Image::from_paintable(Some(&texture));
+            logo.set_pixel_size(64);
+            logo.set_halign(gtk4::Align::Center);
+            logo.set_margin_bottom(4);
+            logo.update_property(&[gtk4::accessible::Property::Label("Penumbra logo")]);
+            hero_box.append(&logo);
         }
+
+        let title_label = gtk4::Label::builder()
+            .label("Connect MediaTek Device")
+            .wrap(true)
+            .justify(gtk4::Justification::Center)
+            .halign(gtk4::Align::Center)
+            .css_classes(["title-1"])
+            .build();
+
+        let description_label = gtk4::Label::builder()
+            .label(
+                "Power off the device, hold Volume Up or Down, and connect USB to enter BROM or Preloader mode.",
+            )
+            .wrap(true)
+            .max_width_chars(56)
+            .justify(gtk4::Justification::Center)
+            .halign(gtk4::Align::Center)
+            .css_classes(["dim-meta"])
+            .build();
+
+        hero_box.append(&title_label);
+        hero_box.append(&description_label);
+        hero_box.append(&cta_row);
+        hero_box.append(&status_hint);
 
         let groups_box = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
@@ -97,13 +119,13 @@ impl WaitingViewWidgets {
 
         let page_column = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(18)
+            .spacing(20)
             .margin_top(16)
             .margin_bottom(24)
             .margin_start(24)
             .margin_end(24)
             .build();
-        page_column.append(&status_page);
+        page_column.append(&hero_box);
         page_column.append(&groups_box);
 
         let clamp = adw::Clamp::builder()
@@ -122,7 +144,7 @@ impl WaitingViewWidgets {
         Self {
             root,
             groups_box,
-            status_page,
+            hero_box,
             enter_da_button,
             cancel_wait_button,
             prefs_button,
