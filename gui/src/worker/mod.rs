@@ -2,6 +2,7 @@
 
 pub mod bootloader;
 pub mod connection;
+pub mod memory;
 pub mod offset_flash;
 pub mod partitions;
 pub mod protocol;

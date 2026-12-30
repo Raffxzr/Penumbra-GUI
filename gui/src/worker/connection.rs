@@ -17,6 +17,12 @@ use penumbra::{Device, DeviceBuilder, Partition};
 use crate::logger::{DA_LOG_FILE, build_usb_da_logger};
 use crate::models::{DevInfoView, DeviceConnectionState, PartitionRow};
 use crate::worker::bootloader::{handle_refresh_storage_info, handle_set_bootloader_lock};
+use crate::worker::memory::{
+    handle_peek_memory,
+    handle_peek_register32,
+    handle_poke_memory,
+    handle_poke_register32,
+};
 use crate::worker::offset_flash::{handle_erase_offset, handle_read_offset, handle_write_offset};
 use crate::worker::partitions::{
     handle_dump_all_partitions,
@@ -412,6 +418,32 @@ fn run_device_session(
                     out_tx,
                     cancel_flag,
                 );
+            }
+            WorkerInput::PeekMemory {
+                address,
+                length,
+                output_file,
+            } => {
+                handle_peek_memory(
+                    &mut dev,
+                    address,
+                    length,
+                    output_file.as_deref(),
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::PokeMemory {
+                address,
+                input_file,
+            } => {
+                handle_poke_memory(&mut dev, address, &input_file, out_tx, cancel_flag);
+            }
+            WorkerInput::PeekRegister32 { address } => {
+                handle_peek_register32(&mut dev, address, out_tx);
+            }
+            WorkerInput::PokeRegister32 { address, value } => {
+                handle_poke_register32(&mut dev, address, value, out_tx);
             }
             WorkerInput::Reboot(mode) => {
                 log::info!("Sending reboot command ({mode:?})...");
