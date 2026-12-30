@@ -24,6 +24,7 @@ use crate::worker::partitions::{
     handle_write_partitions,
 };
 use crate::worker::protocol::{ConnectRequest, WorkerInput, WorkerOutput};
+use crate::worker::scatter::handle_flash_scatter_items;
 
 const PORT_POLL_INTERVAL: Duration = Duration::from_millis(120);
 const DEVICE_PROBE_INTERVAL: Duration = Duration::from_secs(1);
@@ -296,6 +297,15 @@ fn run_device_session(
                     &mut dev,
                     &mut partitions,
                     &input_dir,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::FlashScatterItems { items } => {
+                handle_flash_scatter_items(
+                    &mut dev,
+                    &mut partitions,
+                    &items,
                     out_tx,
                     cancel_flag,
                 );
