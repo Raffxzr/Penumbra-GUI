@@ -29,8 +29,9 @@ use crate::models::{
 };
 use crate::ui::sidebar_nav::SidebarNavWidgets;
 use crate::ui::sidebar_status::SidebarStatusWidgets;
+use crate::ui::waiting_view::WaitingViewWidgets;
 use crate::worker::connection::{WorkerHandle, spawn_worker};
-use crate::worker::protocol::{WorkerInput, WorkerOutput};
+use crate::worker::protocol::{ConnectRequest, WorkerInput, WorkerOutput};
 
 pub const WINDOW_WIDTH: i32 = 1100;
 pub const WINDOW_HEIGHT: i32 = 720;
@@ -98,6 +99,7 @@ pub struct PenumbraApp {
     pub split_view: adw::NavigationSplitView,
     pub sidebar_status: SidebarStatusWidgets,
     pub sidebar_nav: SidebarNavWidgets,
+    pub waiting_view: WaitingViewWidgets,
 }
 
 impl PenumbraApp {
@@ -252,11 +254,8 @@ impl Component for PenumbraApp {
             .vexpand(true)
             .build();
 
-        let placeholder = adw::StatusPage::builder()
-            .title("Penumbra")
-            .description("Initializing workspace shell.")
-            .build();
-        content_stack.add_named(&placeholder, Some("connection"));
+        let waiting_view = WaitingViewWidgets::new(&sender);
+        content_stack.add_named(&waiting_view.root, Some("connection"));
 
         let content_root = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
@@ -309,6 +308,7 @@ impl Component for PenumbraApp {
             split_view,
             sidebar_status,
             sidebar_nav,
+            waiting_view,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -337,6 +337,26 @@ impl Component for PenumbraApp {
             }
             AppMsg::SetUsbLog(enabled) => {
                 self.session.usb_log = enabled;
+            }
+            AppMsg::StartConnect => {
+                if self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting) {
+                    return;
+                }
+                let Some(da_bytes) = self.session.da_bytes.clone() else {
+                    self.show_toast("Select a valid Download Agent (.bin) file first.");
+                    return;
+                };
+                self.status_banner = "Waiting for MediaTek BROM/Preloader port...".to_string();
+                self.worker.send(WorkerInput::Connect(ConnectRequest {
+                    da_bytes,
+                    preloader_bytes: self.session.preloader_bytes.clone(),
+                    auth_bytes: self.session.auth_bytes.clone(),
+                    backend: self.session.port_backend,
+                    usb_log: self.session.usb_log,
+                    da_log_level: self.session.da_log_level,
+                    vid: self.session.vid,
+                    pid: self.session.pid,
+                }));
             }
             AppMsg::DisconnectDevice => {
                 self.worker.send(WorkerInput::Disconnect);
@@ -439,5 +459,7 @@ impl Component for PenumbraApp {
             self.partitions.len(),
             self.active_transfer.as_ref(),
         );
+        self.waiting_view
+            .update(self.connection_state, &self.session, &self.status_banner);
     }
 }
