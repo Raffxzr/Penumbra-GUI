@@ -27,6 +27,7 @@ use crate::models::{
     TransferProgress,
     WorkspaceRoute,
 };
+use crate::ui::sidebar_status::SidebarStatusWidgets;
 use crate::worker::connection::{WorkerHandle, spawn_worker};
 use crate::worker::protocol::{WorkerInput, WorkerOutput};
 
@@ -94,6 +95,7 @@ pub struct PenumbraApp {
     pub content_title: adw::WindowTitle,
     pub logs_toggle: gtk4::ToggleButton,
     pub split_view: adw::NavigationSplitView,
+    pub sidebar_status: SidebarStatusWidgets,
 }
 
 impl PenumbraApp {
@@ -207,6 +209,12 @@ impl Component for PenumbraApp {
             .vexpand(true)
             .build();
 
+        let sidebar_status = SidebarStatusWidgets::new(&sender);
+        let sidebar_spacer = gtk4::Box::builder().vexpand(true).build();
+        sidebar_body.append(&sidebar_status.status_card);
+        sidebar_body.append(&sidebar_spacer);
+        sidebar_body.append(&sidebar_status.power_footer);
+
         let sidebar_toolbar = adw::ToolbarView::new();
         sidebar_toolbar.add_css_class("navigation-sidebar-pane");
         sidebar_toolbar.add_top_bar(&sidebar_header);
@@ -297,6 +305,7 @@ impl Component for PenumbraApp {
             content_title,
             logs_toggle,
             split_view,
+            sidebar_status,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -411,5 +420,14 @@ impl Component for PenumbraApp {
             }
             _ => {}
         }
+
+        self.sidebar_status.update(
+            self.connection_state,
+            self.busy,
+            &self.active_activity,
+            self.devinfo.as_ref(),
+            self.session.port_backend,
+            self.port_name.as_deref(),
+        );
     }
 }

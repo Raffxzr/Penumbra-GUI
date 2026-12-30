@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod logger;
 mod models;
+mod ui;
 mod validators;
 mod worker;
 
