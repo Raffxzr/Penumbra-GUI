@@ -243,6 +243,27 @@ checkbutton:focus-visible {
     font-size: 11px;
 }
 
+.advanced-tab-bar {
+    background-color: #26262a;
+    border-bottom: 1px solid #3e3e44;
+    padding: 8px 16px;
+}
+
+.mono-output-frame {
+    background-color: #18181b;
+    border: 1px solid #3e3e44;
+    border-radius: 8px;
+}
+
+.mono-output-view,
+.mono-output-view text {
+    background-color: #18181b;
+    color: #d4d4dc;
+    font-family: "Adwaita Mono", monospace;
+    font-size: 11px;
+    padding: 8px 10px;
+}
+
 .confirm-summary-box {
     background-color: #26262a;
     border: 1px solid #3e3e44;
