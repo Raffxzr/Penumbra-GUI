@@ -9,7 +9,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gtk4::glib;
+use gtk4::{gdk, glib};
 use penumbra::BootMode;
 use penumbra::activity::Activity;
 use relm4::prelude::*;
@@ -30,6 +30,7 @@ use crate::models::{
     WorkspaceRoute,
 };
 use crate::ui::port_logging::PortLoggingWidgets;
+use crate::ui::preferences_dialog::present_preferences_dialog;
 use crate::ui::session_files::{SessionFileSlot, SessionFilesWidgets};
 use crate::ui::sidebar_nav::SidebarNavWidgets;
 use crate::ui::sidebar_status::SidebarStatusWidgets;
@@ -300,6 +301,29 @@ impl Component for PenumbraApp {
         toast_overlay.set_child(Some(&split_view));
         root.set_content(Some(&toast_overlay));
 
+        let key_ctrl = gtk4::EventControllerKey::new();
+        {
+            let sender = sender.clone();
+            let logs_toggle_ref = logs_toggle.clone();
+            key_ctrl.connect_key_pressed(move |_, key, _, modifier| {
+                if modifier.contains(gdk::ModifierType::CONTROL_MASK) {
+                    match key {
+                        gdk::Key::comma => {
+                            sender.input(AppMsg::OpenPreferences);
+                            return glib::Propagation::Stop;
+                        }
+                        gdk::Key::l | gdk::Key::L => {
+                            sender.input(AppMsg::ToggleLogs(!logs_toggle_ref.is_active()));
+                            return glib::Propagation::Stop;
+                        }
+                        _ => {}
+                    }
+                }
+                glib::Propagation::Proceed
+            });
+        }
+        root.add_controller(key_ctrl);
+
         let model = Self {
             route: WorkspaceRoute::Connection,
             connection_state: DeviceConnectionState::Disconnected,
@@ -335,7 +359,7 @@ impl Component for PenumbraApp {
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>, _root: &Self::Root) {
+    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>, root: &Self::Root) {
         match msg {
             AppMsg::SelectRoute(route) => {
                 if self.busy || (route.requires_device() && !self.connection_state.is_connected()) {
@@ -348,6 +372,30 @@ impl Component for PenumbraApp {
                 self.logs_open = open;
                 if self.logs_toggle.is_active() != open {
                     self.logs_toggle.set_active(open);
+                }
+            }
+            AppMsg::OpenPreferences => {
+                present_preferences_dialog(root, &self.config, &self.session, &sender);
+            }
+            AppMsg::SavePreferences {
+                config,
+                vid,
+                pid,
+                da_log_level,
+            } => {
+                self.config = config;
+                self.session.vid = vid;
+                self.session.pid = pid;
+                self.session.da_log_level = da_log_level;
+                match self.config.save() {
+                    Ok(()) => {
+                        log::info!("Saved Auth & Preferences configuration.");
+                        self.show_toast("Preferences saved.");
+                    }
+                    Err(err) => {
+                        log::error!("Failed to save config: {err}");
+                        self.show_toast(&format!("Failed to save config: {err}"));
+                    }
                 }
             }
             AppMsg::SetPortBackend(backend) => {
