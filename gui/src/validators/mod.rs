@@ -2,5 +2,6 @@
 
 pub mod auth;
 pub mod da;
+pub mod numeric;
 pub mod preloader;
 pub mod scatter;
