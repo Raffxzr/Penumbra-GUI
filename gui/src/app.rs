@@ -1469,6 +1469,24 @@ impl Component for PenumbraApp {
                     self.status_banner = message.clone();
                     self.show_toast(&message);
                 }
+                WorkerOutput::MemoryOutput { summary, .. }
+                | WorkerOutput::ToolOutput { summary, .. } => {
+                    self.busy = false;
+                    self.show_toast(&summary);
+                }
+                WorkerOutput::ActiveSlotResult { message, .. } => {
+                    self.busy = false;
+                    self.show_toast(&message);
+                }
+                WorkerOutput::PgptDumpResult { partitions, .. } => {
+                    self.busy = false;
+                    self.partitions = partitions;
+                    self.show_toast("Refreshed PGPT table.");
+                }
+                WorkerOutput::DeviceKeysResult { .. } => {
+                    self.busy = false;
+                    self.show_toast("Extracted device keys.");
+                }
                 WorkerOutput::ActivityChanged(activity) => {
                     self.active_activity = activity;
                 }
