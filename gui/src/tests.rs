@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::config::AntumbraConfig;
+use crate::config::{AntumbraConfig, GuiConfig};
 use crate::models::{
     DaLogLevelOption,
     FileValidationState,
@@ -13,6 +13,10 @@ use crate::models::{
     QueueItem,
     QueueItemStatus,
     TransferProgress,
+    WindowButtonPosition,
+    WindowButtonStyle,
+    WindowControlsConfig,
+    build_decoration_layout,
     format_bytes_mib,
     format_duration_mmss,
     format_throughput_mbs,
@@ -170,4 +174,110 @@ fn antumbra_config_saves_and_reloads_round_trip() {
     let _ = std::fs::remove_file(&temp_path);
 
     assert_eq!(loaded, cfg);
+}
+
+#[test]
+fn window_controls_option_indices_round_trip() {
+    for style in WindowButtonStyle::ALL {
+        assert_eq!(WindowButtonStyle::from_index(style.to_index()), style);
+    }
+    for pos in WindowButtonPosition::ALL {
+        assert_eq!(WindowButtonPosition::from_index(pos.to_index()), pos);
+    }
+}
+
+#[test]
+fn decoration_layout_builder_generates_expected_header_layouts() {
+    let sys = build_decoration_layout(WindowButtonPosition::System, true, true);
+    assert_eq!(sys.sidebar, None);
+    assert_eq!(sys.content, None);
+    assert!(sys.show_sidebar_start);
+    assert!(!sys.show_sidebar_end);
+    assert!(sys.show_content_start);
+    assert!(sys.show_content_end);
+
+    let left_all = build_decoration_layout(WindowButtonPosition::Left, true, true);
+    assert_eq!(left_all.sidebar.as_deref(), Some("close,minimize,maximize:"));
+    assert_eq!(left_all.content.as_deref(), Some(""));
+    assert!(left_all.show_sidebar_start);
+    assert!(!left_all.show_sidebar_end);
+    assert!(!left_all.show_content_start);
+    assert!(!left_all.show_content_end);
+
+    let left_min = build_decoration_layout(WindowButtonPosition::Left, true, false);
+    assert_eq!(left_min.sidebar.as_deref(), Some("close,minimize:"));
+    assert_eq!(left_min.content.as_deref(), Some(""));
+
+    let left_max = build_decoration_layout(WindowButtonPosition::Left, false, true);
+    assert_eq!(left_max.sidebar.as_deref(), Some("close,maximize:"));
+
+    let left_close_only = build_decoration_layout(WindowButtonPosition::Left, false, false);
+    assert_eq!(left_close_only.sidebar.as_deref(), Some("close:"));
+
+    let right_all = build_decoration_layout(WindowButtonPosition::Right, true, true);
+    assert_eq!(right_all.sidebar.as_deref(), Some(""));
+    assert_eq!(right_all.content.as_deref(), Some(":minimize,maximize,close"));
+    assert!(!right_all.show_sidebar_start);
+    assert!(!right_all.show_sidebar_end);
+    assert!(!right_all.show_content_start);
+    assert!(right_all.show_content_end);
+
+    let right_min = build_decoration_layout(WindowButtonPosition::Right, true, false);
+    assert_eq!(right_min.content.as_deref(), Some(":minimize,close"));
+
+    let right_max = build_decoration_layout(WindowButtonPosition::Right, false, true);
+    assert_eq!(right_max.content.as_deref(), Some(":maximize,close"));
+
+    let right_close_only = build_decoration_layout(WindowButtonPosition::Right, false, false);
+    assert_eq!(right_close_only.content.as_deref(), Some(":close"));
+}
+
+#[test]
+fn gui_config_window_controls_saves_and_reloads_round_trip() {
+    let temp_path = std::env::temp_dir().join(format!(
+        "penumbra-gui-window-controls-test-{}.toml",
+        std::process::id()
+    ));
+
+    let cfg = GuiConfig {
+        window_controls: WindowControlsConfig {
+            button_style: WindowButtonStyle::MacOS,
+            button_position: WindowButtonPosition::Left,
+            show_minimize: false,
+            show_maximize: true,
+        },
+    };
+
+    cfg.save_to_path(&temp_path)
+        .expect("save GUI config to temp file");
+    let loaded = GuiConfig::load_from_path(&temp_path);
+    let _ = std::fs::remove_file(&temp_path);
+
+    assert_eq!(loaded, cfg);
+    assert_eq!(
+        loaded.window_controls.header_layouts().sidebar.as_deref(),
+        Some("close,maximize:")
+    );
+}
+
+#[test]
+fn gui_config_defaults_and_partial_toml_deserialize_cleanly() {
+    let missing = GuiConfig::load_from_path(Path::new("/nonexistent/penumbra_missing_gui.toml"));
+    assert_eq!(missing, GuiConfig::default());
+    assert_eq!(missing.window_controls.button_style, WindowButtonStyle::System);
+    assert_eq!(missing.window_controls.button_position, WindowButtonPosition::System);
+    assert!(missing.window_controls.show_minimize);
+    assert!(missing.window_controls.show_maximize);
+
+    let partial: GuiConfig = toml::from_str(
+        r#"
+[window_controls]
+button_style = "macos"
+"#,
+    )
+    .expect("parse partial GuiConfig TOML");
+    assert_eq!(partial.window_controls.button_style, WindowButtonStyle::MacOS);
+    assert_eq!(partial.window_controls.button_position, WindowButtonPosition::System);
+    assert!(partial.window_controls.show_minimize);
+    assert!(partial.window_controls.show_maximize);
 }
