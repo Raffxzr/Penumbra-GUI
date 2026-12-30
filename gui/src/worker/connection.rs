@@ -17,6 +17,7 @@ use penumbra::{Device, DeviceBuilder, Partition};
 use crate::logger::{DA_LOG_FILE, build_usb_da_logger};
 use crate::models::{DevInfoView, DeviceConnectionState, PartitionRow};
 use crate::worker::bootloader::{handle_refresh_storage_info, handle_set_bootloader_lock};
+use crate::worker::offset_flash::{handle_erase_offset, handle_read_offset, handle_write_offset};
 use crate::worker::partitions::{
     handle_dump_all_partitions,
     handle_erase_partitions,
@@ -363,6 +364,54 @@ fn run_device_session(
             }
             WorkerInput::SetBootloaderLock { action } => {
                 handle_set_bootloader_lock(&mut dev, action, out_tx);
+            }
+            WorkerInput::ReadOffset {
+                section,
+                address,
+                length,
+                output_file,
+            } => {
+                handle_read_offset(
+                    &mut dev,
+                    section,
+                    address,
+                    length,
+                    &output_file,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::WriteOffset {
+                section,
+                address,
+                length,
+                input_file,
+            } => {
+                handle_write_offset(
+                    &mut dev,
+                    &mut partitions,
+                    section,
+                    address,
+                    length,
+                    &input_file,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::EraseOffset {
+                section,
+                address,
+                length,
+            } => {
+                handle_erase_offset(
+                    &mut dev,
+                    &mut partitions,
+                    section,
+                    address,
+                    length,
+                    out_tx,
+                    cancel_flag,
+                );
             }
             WorkerInput::Reboot(mode) => {
                 log::info!("Sending reboot command ({mode:?})...");
