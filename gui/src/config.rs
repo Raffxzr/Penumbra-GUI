@@ -9,6 +9,8 @@ use anyhow::Result;
 use config::{Config, Environment, File};
 use serde::{Deserialize, Serialize};
 
+use crate::models::WindowControlsConfig;
+
 #[derive(Debug, Deserialize, Clone, Serialize, PartialEq, Eq)]
 pub struct TuiConfig {
     pub theme: String,
@@ -103,5 +105,57 @@ impl AntumbraConfig {
 
     pub fn default_path() -> Option<PathBuf> {
         dirs::config_dir().map(|p| p.join("antumbra").join("config.toml"))
+    }
+}
+
+#[derive(Debug, Default, Deserialize, Clone, Serialize, PartialEq, Eq)]
+pub struct GuiConfig {
+    #[serde(default)]
+    pub window_controls: WindowControlsConfig,
+}
+
+impl GuiConfig {
+    pub fn load() -> Self {
+        let Some(path) = Self::default_path() else {
+            return Self::default();
+        };
+        Self::load_from_path(&path)
+    }
+
+    pub fn load_from_path(path: &Path) -> Self {
+        if !path.exists() {
+            return Self::default();
+        }
+
+        match fs::read_to_string(path).and_then(|raw| {
+            toml::from_str::<Self>(&raw).map_err(std::io::Error::other)
+        }) {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                log::warn!("Could not read GUI config from {}: {err}", path.display());
+                Self::default()
+            }
+        }
+    }
+
+    pub fn save(&self) -> Result<()> {
+        if let Some(path) = Self::default_path() {
+            self.save_to_path(&path)?;
+        }
+        Ok(())
+    }
+
+    pub fn save_to_path(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        let toml_string = toml::to_string_pretty(self)?;
+        fs::write(path, toml_string)?;
+        Ok(())
+    }
+
+    pub fn default_path() -> Option<PathBuf> {
+        dirs::config_dir().map(|p| p.join("penumbra-gui").join("config.toml"))
     }
 }
