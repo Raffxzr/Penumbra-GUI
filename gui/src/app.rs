@@ -47,7 +47,13 @@ use crate::ui::transfer_card::ActiveTransferCardWidgets;
 use crate::ui::waiting_view::WaitingViewWidgets;
 use crate::validators::{auth as auth_validator, da as da_validator, preloader as pl_validator};
 use crate::worker::connection::{WorkerHandle, spawn_worker};
-use crate::worker::protocol::{ConnectRequest, PartitionWritePlan, WorkerInput, WorkerOutput};
+use crate::worker::protocol::{
+    ConnectRequest,
+    PartitionWritePlan,
+    ScatterFlashItem,
+    WorkerInput,
+    WorkerOutput,
+};
 
 pub const WINDOW_WIDTH: i32 = 1100;
 pub const WINDOW_HEIGHT: i32 = 720;
@@ -115,6 +121,15 @@ pub enum AppMsg {
     DispatchWriteAll {
         input_dir: PathBuf,
     },
+    LoadScatterFile(PathBuf),
+    ClearScatterFile,
+    ToggleScatterEntry {
+        index: usize,
+        selected: bool,
+    },
+    SetAllScatterSelected(bool),
+    RequestFlashScatter,
+    DispatchFlashScatter(Vec<ScatterFlashItem>),
     SetLogFilter(LogFilter),
     ClearLogs,
     CopyLogs,
@@ -979,6 +994,12 @@ impl Component for PenumbraApp {
                 self.worker
                     .send(WorkerInput::WriteAllPartitions { input_dir });
             }
+            AppMsg::LoadScatterFile(_)
+            | AppMsg::ClearScatterFile
+            | AppMsg::ToggleScatterEntry { .. }
+            | AppMsg::SetAllScatterSelected(_)
+            | AppMsg::RequestFlashScatter
+            | AppMsg::DispatchFlashScatter(_) => {}
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
