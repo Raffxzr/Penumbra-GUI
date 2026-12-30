@@ -8,6 +8,9 @@ mod ui;
 mod validators;
 mod worker;
 
+#[cfg(test)]
+mod tests;
+
 use std::fs;
 use std::path::PathBuf;
 
