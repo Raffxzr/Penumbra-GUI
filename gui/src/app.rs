@@ -199,6 +199,7 @@ pub struct PenumbraApp {
     pub search_query: String,
     pub scatter_doc: Option<ScatterDocument>,
     pub scatter_error: Option<String>,
+    pub bootloader_status: Option<String>,
     pub active_activity: Activity,
     pub active_transfer: Option<TransferProgress>,
     pub busy: bool,
@@ -521,6 +522,7 @@ impl Component for PenumbraApp {
             search_query: String::new(),
             scatter_doc: None,
             scatter_error: None,
+            bootloader_status: None,
             active_activity: Activity::Idle,
             active_transfer: None,
             busy: false,
@@ -1351,7 +1353,52 @@ impl Component for PenumbraApp {
                     num_sectors,
                 });
             }
-            AppMsg::RequestBootloaderAction(_) | AppMsg::DispatchBootloaderAction(_) => {}
+            AppMsg::RequestBootloaderAction(action) => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let (heading, body, confirm_label, state_note) = match action {
+                    BootloaderAction::Unlock => (
+                        "Unlock Bootloader (seccfg)?".to_string(),
+                        "Unlocking disables verified boot protection and may erase user data on the next boot. Only continue if you have backed up all important data and understand the security risks."
+                            .to_string(),
+                        "Unlock Bootloader".to_string(),
+                        "LockState::Unlock",
+                    ),
+                    BootloaderAction::Lock => (
+                        "Lock Bootloader (seccfg)?".to_string(),
+                        "Re-locking the bootloader re-enables verified boot checks. Locking while custom or modified firmware is installed can prevent the device from booting."
+                            .to_string(),
+                        "Lock Bootloader".to_string(),
+                        "LockState::Lock",
+                    ),
+                };
+
+                let prompt = DestructivePrompt {
+                    heading,
+                    body,
+                    confirm_label,
+                    backend_note: "Executes dev.set_seccfg_lock_state() using DA extensions."
+                        .to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: "seccfg".to_string(),
+                        address: 0,
+                        size: 0,
+                        section: "DA Extensions".to_string(),
+                        source_note: Some(state_note.to_string()),
+                    }],
+                };
+
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchBootloaderAction(action));
+                });
+            }
+            AppMsg::DispatchBootloaderAction(action) => {
+                self.busy = true;
+                self.bootloader_status = Some(format!("{} in progress...", action.label()));
+                self.worker.send(WorkerInput::SetBootloaderLock { action });
+            }
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
@@ -1387,6 +1434,7 @@ impl Component for PenumbraApp {
                 }
                 WorkerOutput::BootloaderLockUpdated { message, .. } => {
                     self.busy = false;
+                    self.bootloader_status = Some(message.clone());
                     self.status_banner = message.clone();
                     self.show_toast(&message);
                 }
@@ -1413,6 +1461,7 @@ impl Component for PenumbraApp {
                 WorkerOutput::Disconnected => {
                     self.busy = false;
                     self.active_transfer = None;
+                    self.bootloader_status = None;
                     self.connection_state = DeviceConnectionState::Disconnected;
                     self.devinfo = None;
                     self.port_name = None;
@@ -1567,6 +1616,12 @@ impl Component for PenumbraApp {
         );
         self.secondary_views.rpmb.update(
             self.devinfo.as_ref(),
+            self.connection_state.is_connected(),
+            self.busy,
+        );
+        self.secondary_views.bootloader.update(
+            self.devinfo.as_ref(),
+            self.bootloader_status.as_deref(),
             self.connection_state.is_connected(),
             self.busy,
         );

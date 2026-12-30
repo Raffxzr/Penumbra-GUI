@@ -9,6 +9,7 @@ use relm4::ComponentSender;
 
 use crate::app::PenumbraApp;
 use crate::models::{DevInfoView, WorkspaceRoute};
+use crate::ui::bootloader_view::BootloaderViewWidgets;
 use crate::ui::rpmb_view::RpmbViewWidgets;
 use crate::ui::scatter_view::ScatterViewWidgets;
 
@@ -157,7 +158,7 @@ impl DeviceInfoPageWidgets {
 pub struct SecondaryViews {
     pub scatter: ScatterViewWidgets,
     pub rpmb: RpmbViewWidgets,
-    pub bootloader: gtk4::Widget,
+    pub bootloader: BootloaderViewWidgets,
     pub device_info: DeviceInfoPageWidgets,
     pub advanced: gtk4::Widget,
 }
@@ -166,16 +167,7 @@ impl SecondaryViews {
     pub fn new(window: &adw::ApplicationWindow, sender: &ComponentSender<PenumbraApp>) -> Self {
         let scatter = ScatterViewWidgets::new(window, sender);
         let rpmb = RpmbViewWidgets::new(sender);
-
-        let bootloader = build_milestone_stub(
-            "security-high-symbolic",
-            "Bootloader Lock State (Coming Soon)",
-            "Planned for Milestone 2. Updates seccfg lock state via dev.set_seccfg_lock_state on devices with DA extensions.",
-            &[
-                "Unlock Bootloader (LockState::Unlock) with confirmation dialog",
-                "Lock Bootloader (LockState::Lock) with confirmation dialog",
-            ],
-        );
+        let bootloader = BootloaderViewWidgets::new(sender);
 
         let advanced = build_milestone_stub(
             "utilities-terminal-symbolic",
@@ -206,7 +198,7 @@ impl SecondaryViews {
         );
         stack.add_named(&self.rpmb.root, Some(route_stack_name(WorkspaceRoute::Rpmb)));
         stack.add_named(
-            &self.bootloader,
+            &self.bootloader.root,
             Some(route_stack_name(WorkspaceRoute::Bootloader)),
         );
         stack.add_named(
