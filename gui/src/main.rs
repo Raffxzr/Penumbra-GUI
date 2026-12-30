@@ -4,6 +4,7 @@ mod config;
 mod logger;
 mod models;
 mod validators;
+mod worker;
 
 use std::fs;
 use std::path::PathBuf;
