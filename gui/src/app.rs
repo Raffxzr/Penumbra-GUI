@@ -1153,13 +1153,201 @@ impl Component for PenumbraApp {
             AppMsg::DispatchFlashScatter(items) => {
                 self.worker.send(WorkerInput::FlashScatterItems { items });
             }
-            AppMsg::RequestReadRpmb { .. }
-            | AppMsg::DispatchReadRpmb { .. }
-            | AppMsg::RequestWriteRpmb { .. }
-            | AppMsg::ConfirmWriteRpmb { .. }
-            | AppMsg::DispatchWriteRpmb { .. }
-            | AppMsg::RequestEraseRpmb { .. }
-            | AppMsg::DispatchEraseRpmb { .. } => {}
+            AppMsg::RequestReadRpmb {
+                region,
+                start_sector,
+                num_sectors,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let default_name = self
+                    .devinfo
+                    .as_ref()
+                    .filter(|d| !d.soc_id_hex.is_empty() && !d.soc_id_hex.chars().all(|c| c == '0'))
+                    .map(|d| format!("rpmb_{}.bin", d.soc_id_hex.to_ascii_lowercase()))
+                    .unwrap_or_else(|| format!("rpmb_{}.bin", region.short_label().to_ascii_lowercase()));
+
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Save RPMB Dump")
+                    .initial_name(&default_name)
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.save(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(output_file) = file.path()
+                    {
+                        sender.input(AppMsg::DispatchReadRpmb {
+                            region,
+                            start_sector,
+                            num_sectors,
+                            output_file,
+                        });
+                    }
+                });
+            }
+            AppMsg::DispatchReadRpmb {
+                region,
+                start_sector,
+                num_sectors,
+                output_file,
+            } => {
+                self.worker.send(WorkerInput::ReadRpmb {
+                    region,
+                    start_sector,
+                    num_sectors,
+                    output_file,
+                });
+            }
+            AppMsg::RequestWriteRpmb {
+                region,
+                start_sector,
+                num_sectors,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Select RPMB Binary Image to Write")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.open(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(input_file) = file.path()
+                    {
+                        sender.input(AppMsg::ConfirmWriteRpmb {
+                            region,
+                            start_sector,
+                            num_sectors,
+                            input_file,
+                        });
+                    }
+                });
+            }
+            AppMsg::ConfirmWriteRpmb {
+                region,
+                start_sector,
+                num_sectors,
+                input_file,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let file_name = input_file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| input_file.display().to_string());
+                let range_note = match num_sectors {
+                    Some(count) => format!("start sector {start_sector}, {count} sectors"),
+                    None => format!("start sector {start_sector}, all remaining sectors"),
+                };
+                let estimated_size = num_sectors
+                    .map(|c| c as u64 * penumbra::RPMB_FRAME_DATA_SZ as u64)
+                    .or_else(|| {
+                        self.devinfo
+                            .as_ref()
+                            .and_then(|d| d.storage.as_ref())
+                            .map(|s| s.rpmb_size)
+                    })
+                    .unwrap_or(0);
+
+                let prompt = DestructivePrompt {
+                    heading: format!("Write RPMB Region {}?", region.short_label()),
+                    body: "Overwriting RPMB alters authenticated security storage and increments hardware write counters. Ensure you have a verified backup before continuing."
+                        .to_string(),
+                    confirm_label: "Write RPMB".to_string(),
+                    backend_note: "Executes dev.write_rpmb() using DA extensions.".to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: format!("RPMB {}", region.short_label()),
+                        address: start_sector as u64 * penumbra::RPMB_FRAME_DATA_SZ as u64,
+                        size: estimated_size,
+                        section: range_note,
+                        source_note: Some(file_name),
+                    }],
+                };
+
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchWriteRpmb {
+                        region,
+                        start_sector,
+                        num_sectors,
+                        input_file,
+                    });
+                });
+            }
+            AppMsg::DispatchWriteRpmb {
+                region,
+                start_sector,
+                num_sectors,
+                input_file,
+            } => {
+                self.worker.send(WorkerInput::WriteRpmb {
+                    region,
+                    start_sector,
+                    num_sectors,
+                    input_file,
+                });
+            }
+            AppMsg::RequestEraseRpmb {
+                region,
+                start_sector,
+                num_sectors,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let range_note = match num_sectors {
+                    Some(count) => format!("start sector {start_sector}, {count} sectors"),
+                    None => format!("start sector {start_sector}, all remaining sectors"),
+                };
+                let estimated_size = num_sectors
+                    .map(|c| c as u64 * penumbra::RPMB_FRAME_DATA_SZ as u64)
+                    .or_else(|| {
+                        self.devinfo
+                            .as_ref()
+                            .and_then(|d| d.storage.as_ref())
+                            .map(|s| s.rpmb_size)
+                    })
+                    .unwrap_or(0);
+
+                let prompt = DestructivePrompt {
+                    heading: format!("Erase RPMB Region {}?", region.short_label()),
+                    body: "Erasing RPMB permanently clears protected keystore, rollback, and lock data stored in this region. Always read and save a backup first."
+                        .to_string(),
+                    confirm_label: "Erase RPMB".to_string(),
+                    backend_note: "Executes dev.erase_rpmb() using DA extensions.".to_string(),
+                    targets: vec![DestructiveTarget {
+                        name: format!("RPMB {}", region.short_label()),
+                        address: start_sector as u64 * penumbra::RPMB_FRAME_DATA_SZ as u64,
+                        size: estimated_size,
+                        section: range_note,
+                        source_note: None,
+                    }],
+                };
+
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchEraseRpmb {
+                        region,
+                        start_sector,
+                        num_sectors,
+                    });
+                });
+            }
+            AppMsg::DispatchEraseRpmb {
+                region,
+                start_sector,
+                num_sectors,
+            } => {
+                self.worker.send(WorkerInput::EraseRpmb {
+                    region,
+                    start_sector,
+                    num_sectors,
+                });
+            }
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
@@ -1370,6 +1558,11 @@ impl Component for PenumbraApp {
         self.secondary_views.scatter.update(
             self.scatter_doc.as_ref(),
             self.scatter_error.as_deref(),
+            self.connection_state.is_connected(),
+            self.busy,
+        );
+        self.secondary_views.rpmb.update(
+            self.devinfo.as_ref(),
             self.connection_state.is_connected(),
             self.busy,
         );

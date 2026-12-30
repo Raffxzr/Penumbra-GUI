@@ -9,6 +9,7 @@ use relm4::ComponentSender;
 
 use crate::app::PenumbraApp;
 use crate::models::{DevInfoView, WorkspaceRoute};
+use crate::ui::rpmb_view::RpmbViewWidgets;
 use crate::ui::scatter_view::ScatterViewWidgets;
 
 pub struct DeviceInfoPageWidgets {
@@ -155,7 +156,7 @@ impl DeviceInfoPageWidgets {
 
 pub struct SecondaryViews {
     pub scatter: ScatterViewWidgets,
-    pub rpmb: gtk4::Widget,
+    pub rpmb: RpmbViewWidgets,
     pub bootloader: gtk4::Widget,
     pub device_info: DeviceInfoPageWidgets,
     pub advanced: gtk4::Widget,
@@ -164,16 +165,7 @@ pub struct SecondaryViews {
 impl SecondaryViews {
     pub fn new(window: &adw::ApplicationWindow, sender: &ComponentSender<PenumbraApp>) -> Self {
         let scatter = ScatterViewWidgets::new(window, sender);
-
-        let rpmb = build_milestone_stub(
-            "dialog-password-symbolic",
-            "RPMB Storage (Coming Soon)",
-            "Planned for Milestone 2. Reads, writes, and erases eMMC RPMB regions via dev.read_rpmb, write_rpmb, and erase_rpmb.",
-            &[
-                "Automatic rpmb_<socid>.bin naming for readback dumps",
-                "Region, start sector, and sector count validation",
-            ],
-        );
+        let rpmb = RpmbViewWidgets::new(sender);
 
         let bootloader = build_milestone_stub(
             "security-high-symbolic",
@@ -212,7 +204,7 @@ impl SecondaryViews {
             &self.scatter.container,
             Some(route_stack_name(WorkspaceRoute::Scatter)),
         );
-        stack.add_named(&self.rpmb, Some(route_stack_name(WorkspaceRoute::Rpmb)));
+        stack.add_named(&self.rpmb.root, Some(route_stack_name(WorkspaceRoute::Rpmb)));
         stack.add_named(
             &self.bootloader,
             Some(route_stack_name(WorkspaceRoute::Bootloader)),
