@@ -17,6 +17,7 @@ use relm4::prelude::*;
 use crate::config::{AntumbraConfig, GuiConfig};
 use crate::logger;
 use crate::models::{
+    BootloaderAction,
     DaLogLevelOption,
     DevInfoView,
     DeviceConnectionState,
@@ -175,6 +176,8 @@ pub enum AppMsg {
         start_sector: u32,
         num_sectors: Option<u32>,
     },
+    RequestBootloaderAction(BootloaderAction),
+    DispatchBootloaderAction(BootloaderAction),
     SetLogFilter(LogFilter),
     ClearLogs,
     CopyLogs,
@@ -1348,6 +1351,7 @@ impl Component for PenumbraApp {
                     num_sectors,
                 });
             }
+            AppMsg::RequestBootloaderAction(_) | AppMsg::DispatchBootloaderAction(_) => {}
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
