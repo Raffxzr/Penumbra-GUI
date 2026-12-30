@@ -22,6 +22,7 @@ use crate::models::{
     DaLogLevelOption,
     DevInfoView,
     DeviceConnectionState,
+    DeviceKeysReport,
     FileValidationState,
     LogEntry,
     LogFilter,
@@ -344,6 +345,12 @@ pub struct PenumbraApp {
     pub scatter_doc: Option<ScatterDocument>,
     pub scatter_error: Option<String>,
     pub bootloader_status: Option<String>,
+    pub memory_output: Option<String>,
+    pub active_slot: Option<BootSlotOption>,
+    pub slot_message: Option<String>,
+    pub pgpt_dump: Option<String>,
+    pub keys_report: Option<DeviceKeysReport>,
+    pub tool_output: Option<String>,
     pub active_activity: Activity,
     pub active_transfer: Option<TransferProgress>,
     pub busy: bool,
@@ -667,6 +674,12 @@ impl Component for PenumbraApp {
             scatter_doc: None,
             scatter_error: None,
             bootloader_status: None,
+            memory_output: None,
+            active_slot: None,
+            slot_message: None,
+            pgpt_dump: None,
+            keys_report: None,
+            tool_output: None,
             active_activity: Activity::Idle,
             active_transfer: None,
             busy: false,
@@ -1568,33 +1581,231 @@ impl Component for PenumbraApp {
                     self.show_toast("Copied device info report to clipboard.");
                 }
             }
-            AppMsg::RequestReadOffset { .. }
-            | AppMsg::DispatchReadOffset { .. }
-            | AppMsg::RequestWriteOffset { .. }
+            AppMsg::RequestReadOffset {
+                section,
+                address,
+                length,
+            } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let default_name = format!("offset_0x{address:X}_0x{length:X}.bin");
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Save Raw Offset Dump")
+                    .initial_name(&default_name)
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.save(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(output_file) = file.path()
+                    {
+                        sender.input(AppMsg::DispatchReadOffset {
+                            section,
+                            address,
+                            length,
+                            output_file,
+                        });
+                    }
+                });
+            }
+            AppMsg::DispatchReadOffset {
+                section,
+                address,
+                length,
+                output_file,
+            } => {
+                self.worker.send(WorkerInput::ReadOffset {
+                    section,
+                    address,
+                    length,
+                    output_file,
+                });
+            }
+            AppMsg::RequestPeekMemoryHex { address, length } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                self.busy = true;
+                self.worker.send(WorkerInput::PeekMemory {
+                    address,
+                    length,
+                    output_file: None,
+                });
+            }
+            AppMsg::RequestPeekMemoryFile { address, length } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let default_name = format!("mem_0x{address:08X}_0x{length:X}.bin");
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Save Memory Peek Dump")
+                    .initial_name(&default_name)
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.save(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(output_file) = file.path()
+                    {
+                        sender.input(AppMsg::DispatchPeekMemoryFile {
+                            address,
+                            length,
+                            output_file,
+                        });
+                    }
+                });
+            }
+            AppMsg::DispatchPeekMemoryFile {
+                address,
+                length,
+                output_file,
+            } => {
+                self.worker.send(WorkerInput::PeekMemory {
+                    address,
+                    length,
+                    output_file: Some(output_file),
+                });
+            }
+            AppMsg::RequestPeek32 { address } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                self.busy = true;
+                self.worker.send(WorkerInput::PeekRegister32 { address });
+            }
+            AppMsg::RequestGetActiveSlot => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                self.busy = true;
+                self.worker.send(WorkerInput::GetActiveSlot);
+            }
+            AppMsg::RequestDumpPgpt => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                self.busy = true;
+                self.worker.send(WorkerInput::DumpPgpt);
+            }
+            AppMsg::RequestSavePgpt => {
+                if self.pgpt_dump.is_none() || self.busy {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Save PGPT Table Dump")
+                    .initial_name("pgpt.txt")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.save(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(path) = file.path()
+                    {
+                        sender.input(AppMsg::ExportPgptToPath(path));
+                    }
+                });
+            }
+            AppMsg::ExportPgptToPath(path) => {
+                if let Some(ref dump) = self.pgpt_dump {
+                    match std::fs::write(&path, dump) {
+                        Ok(()) => self.show_toast(&format!("Saved PGPT dump to {}", path.display())),
+                        Err(err) => self.show_toast(&format!("Failed to save PGPT dump: {err}")),
+                    }
+                }
+            }
+            AppMsg::RequestReadDeviceKeys => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                self.busy = true;
+                self.worker.send(WorkerInput::ReadDeviceKeys);
+            }
+            AppMsg::RequestReadEfuses => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Save eFuse Dump")
+                    .initial_name("efuses.bin")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.save(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(output_file) = file.path()
+                    {
+                        sender.input(AppMsg::DispatchReadEfuses { output_file });
+                    }
+                });
+            }
+            AppMsg::DispatchReadEfuses { output_file } => {
+                self.busy = true;
+                self.worker.send(WorkerInput::ReadEfuses { output_file });
+            }
+            AppMsg::RequestPatchDaFile => {
+                if self.busy {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Select Input Download Agent Binary to Patch")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.open(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(input_path) = file.path()
+                    {
+                        sender.input(AppMsg::SelectPatchDaOutput { input_path });
+                    }
+                });
+            }
+            AppMsg::SelectPatchDaOutput { input_path } => {
+                let default_name = input_path
+                    .file_stem()
+                    .map(|stem| format!("{}_patched.bin", stem.to_string_lossy()))
+                    .unwrap_or_else(|| "DA_patched.bin".to_string());
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Save Patched Download Agent Binary")
+                    .initial_name(&default_name)
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.save(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res
+                        && let Some(output_path) = file.path()
+                    {
+                        sender.input(AppMsg::DispatchPatchDaFile {
+                            input_path,
+                            output_path,
+                        });
+                    }
+                });
+            }
+            AppMsg::DispatchPatchDaFile {
+                input_path,
+                output_path,
+            } => {
+                self.busy = true;
+                self.worker.send(WorkerInput::PatchDaFile {
+                    input_path,
+                    output_path,
+                });
+            }
+            AppMsg::RequestWriteOffset { .. }
             | AppMsg::ConfirmWriteOffset { .. }
             | AppMsg::DispatchWriteOffset { .. }
             | AppMsg::RequestEraseOffset { .. }
             | AppMsg::DispatchEraseOffset { .. }
-            | AppMsg::RequestPeekMemoryHex { .. }
-            | AppMsg::RequestPeekMemoryFile { .. }
-            | AppMsg::DispatchPeekMemoryFile { .. }
             | AppMsg::RequestPokeMemory { .. }
             | AppMsg::ConfirmPokeMemory { .. }
             | AppMsg::DispatchPokeMemory { .. }
-            | AppMsg::RequestPeek32 { .. }
             | AppMsg::RequestPoke32 { .. }
             | AppMsg::DispatchPoke32 { .. }
-            | AppMsg::RequestGetActiveSlot
             | AppMsg::RequestSetActiveSlot(_)
             | AppMsg::DispatchSetActiveSlot(_)
-            | AppMsg::RequestDumpPgpt
-            | AppMsg::RequestSavePgpt
-            | AppMsg::ExportPgptToPath(_)
             | AppMsg::RequestFormatPartition { .. }
             | AppMsg::DispatchFormatPartition { .. }
-            | AppMsg::RequestReadDeviceKeys
-            | AppMsg::RequestReadEfuses
-            | AppMsg::DispatchReadEfuses { .. }
             | AppMsg::RequestWriteEfuses
             | AppMsg::ConfirmWriteEfuses { .. }
             | AppMsg::DispatchWriteEfuses { .. }
@@ -1605,10 +1816,7 @@ impl Component for PenumbraApp {
             | AppMsg::DispatchCrashToBrom { .. }
             | AppMsg::RequestBootPreloader { .. }
             | AppMsg::ConfirmBootPreloader { .. }
-            | AppMsg::DispatchBootPreloader { .. }
-            | AppMsg::RequestPatchDaFile
-            | AppMsg::SelectPatchDaOutput { .. }
-            | AppMsg::DispatchPatchDaFile { .. } => {}
+            | AppMsg::DispatchBootPreloader { .. } => {}
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
@@ -1648,23 +1856,32 @@ impl Component for PenumbraApp {
                     self.status_banner = message.clone();
                     self.show_toast(&message);
                 }
-                WorkerOutput::MemoryOutput { summary, .. }
-                | WorkerOutput::ToolOutput { summary, .. } => {
+                WorkerOutput::MemoryOutput { summary, dump } => {
                     self.busy = false;
+                    self.memory_output = Some(dump);
                     self.show_toast(&summary);
                 }
-                WorkerOutput::ActiveSlotResult { message, .. } => {
+                WorkerOutput::ActiveSlotResult { slot, message } => {
                     self.busy = false;
+                    self.active_slot = slot;
+                    self.slot_message = Some(message.clone());
                     self.show_toast(&message);
                 }
-                WorkerOutput::PgptDumpResult { partitions, .. } => {
+                WorkerOutput::PgptDumpResult { partitions, dump } => {
                     self.busy = false;
                     self.partitions = partitions;
+                    self.pgpt_dump = Some(dump);
                     self.show_toast("Refreshed PGPT table.");
                 }
-                WorkerOutput::DeviceKeysResult { .. } => {
+                WorkerOutput::DeviceKeysResult { report } => {
                     self.busy = false;
+                    self.keys_report = Some(report);
                     self.show_toast("Extracted device keys.");
+                }
+                WorkerOutput::ToolOutput { summary, detail } => {
+                    self.busy = false;
+                    self.tool_output = Some(detail);
+                    self.show_toast(&summary);
                 }
                 WorkerOutput::ActivityChanged(activity) => {
                     self.active_activity = activity;
@@ -1690,6 +1907,11 @@ impl Component for PenumbraApp {
                     self.busy = false;
                     self.active_transfer = None;
                     self.bootloader_status = None;
+                    self.memory_output = None;
+                    self.active_slot = None;
+                    self.slot_message = None;
+                    self.pgpt_dump = None;
+                    self.keys_report = None;
                     self.connection_state = DeviceConnectionState::Disconnected;
                     self.devinfo = None;
                     self.port_name = None;
@@ -1858,6 +2080,17 @@ impl Component for PenumbraApp {
             self.connection_state,
             self.port_name.as_deref(),
             self.partitions.len(),
+            self.busy,
+        );
+        self.secondary_views.advanced.update(
+            self.devinfo.as_ref(),
+            self.memory_output.as_deref(),
+            self.active_slot,
+            self.slot_message.as_deref(),
+            self.pgpt_dump.as_deref(),
+            self.keys_report.as_ref(),
+            self.tool_output.as_deref(),
+            self.connection_state.is_connected(),
             self.busy,
         );
     }
