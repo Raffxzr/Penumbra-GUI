@@ -65,9 +65,7 @@ impl LoggerHub {
     }
 }
 
-struct UiLogBridge {
-    hub: Arc<LoggerHub>,
-}
+struct UiLogBridge;
 
 impl Log for UiLogBridge {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
@@ -96,22 +94,21 @@ impl Log for UiLogBridge {
             message: format!("{}", record.args()),
         };
 
-        self.hub.push(entry);
+        hub().push(entry);
     }
 
     fn flush(&self) {}
 }
 
 static GLOBAL_HUB: OnceLock<Arc<LoggerHub>> = OnceLock::new();
+static UI_LOGGER: UiLogBridge = UiLogBridge;
 
 fn hub() -> Arc<LoggerHub> {
     GLOBAL_HUB.get_or_init(|| Arc::new(LoggerHub::new())).clone()
 }
 
 pub fn init_logger() {
-    let hub_ref = hub();
-    let bridge = Box::new(UiLogBridge { hub: hub_ref });
-    if log::set_boxed_logger(bridge).is_ok() {
+    if log::set_logger(&UI_LOGGER).is_ok() {
         log::set_max_level(LevelFilter::Debug);
     }
 }
