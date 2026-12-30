@@ -223,6 +223,41 @@ pub enum AppMsg {
         address: u64,
         length: u64,
     },
+    RequestPeekMemoryHex {
+        address: u64,
+        length: u64,
+    },
+    RequestPeekMemoryFile {
+        address: u64,
+        length: u64,
+    },
+    DispatchPeekMemoryFile {
+        address: u64,
+        length: u64,
+        output_file: PathBuf,
+    },
+    RequestPokeMemory {
+        address: u64,
+    },
+    ConfirmPokeMemory {
+        address: u64,
+        input_file: PathBuf,
+    },
+    DispatchPokeMemory {
+        address: u64,
+        input_file: PathBuf,
+    },
+    RequestPeek32 {
+        address: u64,
+    },
+    RequestPoke32 {
+        address: u64,
+        value: u32,
+    },
+    DispatchPoke32 {
+        address: u64,
+        value: u32,
+    },
     SetLogFilter(LogFilter),
     ClearLogs,
     CopyLogs,
@@ -1475,7 +1510,16 @@ impl Component for PenumbraApp {
             | AppMsg::ConfirmWriteOffset { .. }
             | AppMsg::DispatchWriteOffset { .. }
             | AppMsg::RequestEraseOffset { .. }
-            | AppMsg::DispatchEraseOffset { .. } => {}
+            | AppMsg::DispatchEraseOffset { .. }
+            | AppMsg::RequestPeekMemoryHex { .. }
+            | AppMsg::RequestPeekMemoryFile { .. }
+            | AppMsg::DispatchPeekMemoryFile { .. }
+            | AppMsg::RequestPokeMemory { .. }
+            | AppMsg::ConfirmPokeMemory { .. }
+            | AppMsg::DispatchPokeMemory { .. }
+            | AppMsg::RequestPeek32 { .. }
+            | AppMsg::RequestPoke32 { .. }
+            | AppMsg::DispatchPoke32 { .. } => {}
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
