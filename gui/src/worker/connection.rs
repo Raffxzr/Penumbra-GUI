@@ -16,6 +16,13 @@ use penumbra::{Device, DeviceBuilder, Partition};
 
 use crate::logger::{DA_LOG_FILE, build_usb_da_logger};
 use crate::models::{DevInfoView, DeviceConnectionState, PartitionRow};
+use crate::worker::partitions::{
+    handle_dump_all_partitions,
+    handle_erase_partitions,
+    handle_read_partitions,
+    handle_write_all_partitions,
+    handle_write_partitions,
+};
 use crate::worker::protocol::{ConnectRequest, WorkerInput, WorkerOutput};
 
 const PORT_POLL_INTERVAL: Duration = Duration::from_millis(120);
@@ -249,6 +256,49 @@ fn run_device_session(
                     .collect::<Vec<_>>();
                 log::info!("Refreshed GPT table: {} partitions", updated.len());
                 let _ = out_tx.send(WorkerOutput::PartitionsUpdated(updated));
+            }
+            WorkerInput::ReadPartitions {
+                partition_names,
+                output_dir,
+            } => {
+                handle_read_partitions(
+                    &mut dev,
+                    &partitions,
+                    &partition_names,
+                    &output_dir,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::WritePartitions { items } => {
+                handle_write_partitions(&mut dev, &mut partitions, &items, out_tx, cancel_flag);
+            }
+            WorkerInput::ErasePartitions { partition_names } => {
+                handle_erase_partitions(
+                    &mut dev,
+                    &mut partitions,
+                    &partition_names,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::DumpAllPartitions { output_dir } => {
+                handle_dump_all_partitions(
+                    &mut dev,
+                    &partitions,
+                    &output_dir,
+                    out_tx,
+                    cancel_flag,
+                );
+            }
+            WorkerInput::WriteAllPartitions { input_dir } => {
+                handle_write_all_partitions(
+                    &mut dev,
+                    &mut partitions,
+                    &input_dir,
+                    out_tx,
+                    cancel_flag,
+                );
             }
             WorkerInput::Reboot(mode) => {
                 log::info!("Sending reboot command ({mode:?})...");
