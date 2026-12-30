@@ -9,6 +9,7 @@ use human_bytes::human_bytes;
 use penumbra::da::DaLogLevel;
 use penumbra::port::{ConnectionType, PortBackend};
 use penumbra::{DevInfoData, Partition, SoC, Storage, StorageKind};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PortBackendOption {
@@ -559,5 +560,174 @@ pub struct LogEntry {
 impl LogEntry {
     pub fn format_line(&self) -> String {
         format!("[{}] [{}] [{}] {}", self.timestamp, self.severity.tag(), self.source, self.message)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowButtonStyle {
+    #[default]
+    System,
+    MacOS,
+}
+
+impl WindowButtonStyle {
+    pub const ALL: [Self; 2] = [Self::System, Self::MacOS];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "System (Adwaita)",
+            Self::MacOS => "macOS Traffic Lights",
+        }
+    }
+
+    pub const fn from_index(index: u32) -> Self {
+        match index {
+            1 => Self::MacOS,
+            _ => Self::System,
+        }
+    }
+
+    pub const fn to_index(self) -> u32 {
+        match self {
+            Self::System => 0,
+            Self::MacOS => 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowButtonPosition {
+    #[default]
+    System,
+    Left,
+    Right,
+}
+
+impl WindowButtonPosition {
+    pub const ALL: [Self; 3] = [Self::System, Self::Left, Self::Right];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "Follow System",
+            Self::Left => "Left (macOS)",
+            Self::Right => "Right (Windows / GNOME)",
+        }
+    }
+
+    pub const fn from_index(index: u32) -> Self {
+        match index {
+            1 => Self::Left,
+            2 => Self::Right,
+            _ => Self::System,
+        }
+    }
+
+    pub const fn to_index(self) -> u32 {
+        match self {
+            Self::System => 0,
+            Self::Left => 1,
+            Self::Right => 2,
+        }
+    }
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowControlsConfig {
+    #[serde(default)]
+    pub button_style: WindowButtonStyle,
+    #[serde(default)]
+    pub button_position: WindowButtonPosition,
+    #[serde(default = "default_true")]
+    pub show_minimize: bool,
+    #[serde(default = "default_true")]
+    pub show_maximize: bool,
+}
+
+impl Default for WindowControlsConfig {
+    fn default() -> Self {
+        Self {
+            button_style: WindowButtonStyle::System,
+            button_position: WindowButtonPosition::System,
+            show_minimize: true,
+            show_maximize: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderDecorationLayouts {
+    pub sidebar: Option<String>,
+    pub content: Option<String>,
+    pub show_sidebar_start: bool,
+    pub show_sidebar_end: bool,
+    pub show_content_start: bool,
+    pub show_content_end: bool,
+}
+
+impl WindowControlsConfig {
+    pub fn header_layouts(&self) -> HeaderDecorationLayouts {
+        build_decoration_layout(
+            self.button_position,
+            self.show_minimize,
+            self.show_maximize,
+        )
+    }
+}
+
+pub fn build_decoration_layout(
+    position: WindowButtonPosition,
+    show_minimize: bool,
+    show_maximize: bool,
+) -> HeaderDecorationLayouts {
+    match position {
+        WindowButtonPosition::System => HeaderDecorationLayouts {
+            sidebar: None,
+            content: None,
+            show_sidebar_start: true,
+            show_sidebar_end: false,
+            show_content_start: true,
+            show_content_end: true,
+        },
+        WindowButtonPosition::Left => {
+            let mut buttons = vec!["close"];
+            if show_minimize {
+                buttons.push("minimize");
+            }
+            if show_maximize {
+                buttons.push("maximize");
+            }
+            HeaderDecorationLayouts {
+                sidebar: Some(format!("{}:", buttons.join(","))),
+                content: Some(String::new()),
+                show_sidebar_start: true,
+                show_sidebar_end: false,
+                show_content_start: false,
+                show_content_end: false,
+            }
+        }
+        WindowButtonPosition::Right => {
+            let mut buttons = Vec::with_capacity(3);
+            if show_minimize {
+                buttons.push("minimize");
+            }
+            if show_maximize {
+                buttons.push("maximize");
+            }
+            buttons.push("close");
+            HeaderDecorationLayouts {
+                sidebar: Some(String::new()),
+                content: Some(format!(":{}", buttons.join(","))),
+                show_sidebar_start: false,
+                show_sidebar_end: false,
+                show_content_start: false,
+                show_content_end: true,
+            }
+        }
     }
 }
