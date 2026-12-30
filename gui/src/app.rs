@@ -14,7 +14,7 @@ use penumbra::BootMode;
 use penumbra::activity::Activity;
 use relm4::prelude::*;
 
-use crate::config::AntumbraConfig;
+use crate::config::{AntumbraConfig, GuiConfig};
 use crate::logger;
 use crate::models::{
     DaLogLevelOption,
@@ -27,6 +27,8 @@ use crate::models::{
     PortBackendOption,
     SessionConfig,
     TransferProgress,
+    WindowButtonStyle,
+    WindowControlsConfig,
     WorkspaceRoute,
 };
 use crate::ui::confirm_dialog::{DestructivePrompt, DestructiveTarget, present_destructive_dialog};
@@ -56,6 +58,7 @@ pub enum AppMsg {
     SelectRoute(WorkspaceRoute),
     ToggleLogs(bool),
     OpenPreferences,
+    UpdateWindowControls(WindowControlsConfig),
     SavePreferences {
         config: AntumbraConfig,
         vid: Option<u16>,
@@ -126,6 +129,7 @@ pub struct PenumbraApp {
     pub connection_state: DeviceConnectionState,
     pub session: SessionConfig,
     pub config: AntumbraConfig,
+    pub gui_config: GuiConfig,
     pub devinfo: Option<DevInfoView>,
     pub port_name: Option<String>,
     pub partitions: Vec<PartitionRow>,
@@ -139,6 +143,8 @@ pub struct PenumbraApp {
     pub log_entries: Vec<LogEntry>,
     pub worker: WorkerHandle,
     pub toast_overlay: adw::ToastOverlay,
+    pub sidebar_header: adw::HeaderBar,
+    pub content_header: adw::HeaderBar,
     pub content_stack: gtk4::Stack,
     pub content_title: adw::WindowTitle,
     pub prefs_button: gtk4::Button,
@@ -164,6 +170,29 @@ impl PenumbraApp {
         let toast = adw::Toast::new(message);
         toast.set_timeout(4);
         self.toast_overlay.add_toast(toast);
+    }
+
+    pub fn apply_window_controls(&self, window: &adw::ApplicationWindow) {
+        let controls = self.gui_config.window_controls;
+        match controls.button_style {
+            WindowButtonStyle::MacOS => window.add_css_class("window-controls-macos"),
+            WindowButtonStyle::System => window.remove_css_class("window-controls-macos"),
+        }
+
+        let layouts = controls.header_layouts();
+        self.sidebar_header
+            .set_show_start_title_buttons(layouts.show_sidebar_start);
+        self.sidebar_header
+            .set_show_end_title_buttons(layouts.show_sidebar_end);
+        self.sidebar_header
+            .set_decoration_layout(layouts.sidebar.as_deref());
+
+        self.content_header
+            .set_show_start_title_buttons(layouts.show_content_start);
+        self.content_header
+            .set_show_end_title_buttons(layouts.show_content_end);
+        self.content_header
+            .set_decoration_layout(layouts.content.as_deref());
     }
 
     pub fn selected_partition_names(&self) -> Vec<String> {
@@ -231,6 +260,7 @@ impl Component for PenumbraApp {
         let (initial_logs, log_rx) = logger::subscribe_logs();
         let (worker, worker_rx) = spawn_worker();
         let config = AntumbraConfig::load();
+        let gui_config = GuiConfig::load();
 
         Self::poll_channels(worker_rx, log_rx, sender.clone());
 
@@ -256,17 +286,6 @@ impl Component for PenumbraApp {
             .build();
         brand_box.append(&brand_label);
         sidebar_header.set_title_widget(Some(&brand_box));
-
-        let prefs_btn = gtk4::Button::builder()
-            .icon_name("preferences-system-symbolic")
-            .tooltip_text("Auth & Preferences (Ctrl+,)")
-            .build();
-        prefs_btn.update_property(&[gtk4::accessible::Property::Label("Auth and Preferences")]);
-        {
-            let sender = sender.clone();
-            prefs_btn.connect_clicked(move |_| sender.input(AppMsg::OpenPreferences));
-        }
-        sidebar_header.pack_end(&prefs_btn);
 
         let sidebar_body = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
@@ -300,6 +319,16 @@ impl Component for PenumbraApp {
             .title_widget(&content_title)
             .build();
 
+        let prefs_btn = gtk4::Button::builder()
+            .icon_name("preferences-system-symbolic")
+            .tooltip_text("Auth & Preferences (Ctrl+,)")
+            .build();
+        prefs_btn.update_property(&[gtk4::accessible::Property::Label("Auth and Preferences")]);
+        {
+            let sender = sender.clone();
+            prefs_btn.connect_clicked(move |_| sender.input(AppMsg::OpenPreferences));
+        }
+
         let logs_toggle = gtk4::ToggleButton::builder()
             .label("Logs")
             .tooltip_text("Toggle Live Log Drawer (Ctrl+L)")
@@ -310,6 +339,7 @@ impl Component for PenumbraApp {
                 sender.input(AppMsg::ToggleLogs(btn.is_active()));
             });
         }
+        content_header.pack_end(&prefs_btn);
         content_header.pack_end(&logs_toggle);
 
         let content_stack = gtk4::Stack::builder()
@@ -416,6 +446,7 @@ impl Component for PenumbraApp {
             connection_state: DeviceConnectionState::Disconnected,
             session: SessionConfig::default(),
             config,
+            gui_config,
             devinfo: None,
             port_name: None,
             partitions: Vec::new(),
@@ -429,6 +460,8 @@ impl Component for PenumbraApp {
             log_entries: initial_logs,
             worker,
             toast_overlay,
+            sidebar_header,
+            content_header,
             content_stack,
             content_title,
             prefs_button: prefs_btn,
@@ -448,6 +481,8 @@ impl Component for PenumbraApp {
             transfer_card,
             log_drawer,
         };
+
+        model.apply_window_controls(&root);
 
         log::info!("Penumbra-GUI initialized.");
 
@@ -476,6 +511,17 @@ impl Component for PenumbraApp {
                     return;
                 }
                 present_preferences_dialog(root, &self.config, &self.session, &sender);
+            }
+            AppMsg::UpdateWindowControls(window_controls) => {
+                if self.gui_config.window_controls == window_controls {
+                    return;
+                }
+                self.gui_config.window_controls = window_controls;
+                self.apply_window_controls(root);
+                if let Err(err) = self.gui_config.save() {
+                    log::error!("Failed to save GUI config: {err}");
+                    self.show_toast(&format!("Failed to save window controls: {err}"));
+                }
             }
             AppMsg::SavePreferences {
                 config,
