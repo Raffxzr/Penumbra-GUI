@@ -2,9 +2,15 @@
 
 use std::path::Path;
 
+use penumbra::hacc::LockState;
+use penumbra::port::ConnectionType;
+
 use crate::config::{AntumbraConfig, GuiConfig};
 use crate::models::{
+    BootloaderAction,
     DaLogLevelOption,
+    DevInfoView,
+    DeviceConnectionState,
     FileValidationState,
     LogEntry,
     LogFilter,
@@ -12,6 +18,8 @@ use crate::models::{
     PortBackendOption,
     QueueItem,
     QueueItemStatus,
+    RpmbRegionOption,
+    StorageView,
     TransferProgress,
     WindowButtonPosition,
     WindowButtonStyle,
@@ -21,9 +29,11 @@ use crate::models::{
     format_duration_mmss,
     format_throughput_mbs,
     parse_optional_hex_u16,
+    parse_optional_u32_decimal,
+    parse_u32_decimal,
     shorten_hex,
 };
-use crate::validators::{auth, da, preloader};
+use crate::validators::{auth, da, preloader, scatter};
 
 #[test]
 fn da_validator_rejects_empty_and_corrupt_bytes() {
@@ -280,4 +290,173 @@ button_style = "macos"
     assert_eq!(partial.window_controls.button_position, WindowButtonPosition::System);
     assert!(partial.window_controls.show_minimize);
     assert!(partial.window_controls.show_maximize);
+}
+
+#[test]
+fn scatter_parser_reads_yaml_txt_and_checks_image_existence() {
+    let dir = std::env::temp_dir().join(format!(
+        "penumbra-gui-scatter-yaml-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp scatter dir");
+    std::fs::write(dir.join("boot.img"), [0x5Au8; 64]).expect("write boot image");
+
+    let yaml = r#"
+- partition_index: SYS0
+  partition_name: boot
+  file_name: boot.img
+  is_download: true
+  linear_start_addr: 0x10000
+  partition_size: 0x2000000
+  region: EMMC_USER
+  operation_type: UPDATE
+- partition_index: SYS1
+  partition_name: system
+  file_name: system.img
+  is_download: true
+  linear_start_addr: 0x2010000
+  partition_size: 0x40000000
+  region: EMMC_USER
+  operation_type: UPDATE
+- partition_index: SYS2
+  partition_name: userdata
+  file_name: NONE
+  is_download: false
+  linear_start_addr: 0x42010000
+  partition_size: 0x80000000
+  region: EMMC_USER
+  operation_type: INVISIBLE
+"#;
+
+    let doc = scatter::parse_scatter_str(yaml, &dir, dir.join("MT6768_Android_scatter.txt"))
+        .expect("parse YAML scatter");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(doc.format_label, "TXT/YAML");
+    assert_eq!(doc.total_count(), 3);
+    assert_eq!(doc.flashable_count(), 1);
+    assert_eq!(doc.missing_download_count(), 1);
+    assert_eq!(doc.selected_count(), 1);
+    assert_eq!(doc.selected_total_bytes(), 64);
+
+    assert_eq!(doc.entries[0].partition_name, "boot");
+    assert!(doc.entries[0].file_exists);
+    assert!(doc.entries[0].selected);
+    assert_eq!(doc.entries[1].partition_name, "system");
+    assert!(!doc.entries[1].file_exists);
+    assert!(!doc.entries[1].selected);
+    assert_eq!(doc.entries[2].file_name, None);
+}
+
+#[test]
+fn scatter_parser_reads_xml_scatter_and_resolves_paths() {
+    let dir = std::env::temp_dir().join(format!(
+        "penumbra-gui-scatter-xml-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp xml scatter dir");
+    std::fs::write(dir.join("lk.bin"), [0xA5u8; 128]).expect("write lk image");
+
+    let xml = r#"
+<scatter>
+  <storage_type>
+    <partition_index>
+      <partition_name>lk</partition_name>
+      <file_name>lk.bin</file_name>
+      <is_download>true</is_download>
+      <linear_start_addr>0x20000</linear_start_addr>
+      <partition_size>0x100000</partition_size>
+      <region>UFS_LU2</region>
+      <operation_type>UPDATE</operation_type>
+    </partition_index>
+  </storage_type>
+</scatter>
+"#;
+
+    let doc = scatter::parse_scatter_str(xml, &dir, dir.join("MT6893_Android_scatter.xml"))
+        .expect("parse XML scatter");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(doc.format_label, "XML");
+    assert_eq!(doc.total_count(), 1);
+    assert_eq!(doc.flashable_count(), 1);
+    assert_eq!(doc.entries[0].partition_name, "lk");
+    assert_eq!(doc.entries[0].address, 0x20000);
+    assert_eq!(doc.entries[0].file_size, 128);
+    assert!(doc.entries[0].selected);
+}
+
+#[test]
+fn scatter_parser_rejects_empty_and_invalid_inputs() {
+    let dir = Path::new("/tmp");
+    assert!(scatter::parse_scatter_str("", dir, dir.join("empty.txt")).is_err());
+    assert!(scatter::parse_scatter_str("   \n", dir, dir.join("blank.xml")).is_err());
+    assert!(scatter::parse_scatter_str("<broken", dir, dir.join("bad.xml")).is_err());
+    assert!(scatter::parse_scatter_str("key: value", dir, dir.join("noparts.txt")).is_err());
+}
+
+#[test]
+fn rpmb_region_bootloader_and_decimal_parsers_validate_inputs() {
+    for region in RpmbRegionOption::ALL {
+        assert_eq!(RpmbRegionOption::from_index(region.to_index()), region);
+    }
+    assert_eq!(BootloaderAction::Unlock.to_lock_state(), LockState::Unlock);
+    assert_eq!(BootloaderAction::Lock.to_lock_state(), LockState::Lock);
+
+    assert_eq!(parse_u32_decimal("", "Start Sector"), Ok(0));
+    assert_eq!(parse_u32_decimal(" 16 ", "Start Sector"), Ok(16));
+    assert!(parse_u32_decimal("-1", "Start Sector").is_err());
+    assert!(parse_u32_decimal("0x10", "Start Sector").is_err());
+
+    assert_eq!(parse_optional_u32_decimal("", "Sector Count"), Ok(None));
+    assert_eq!(parse_optional_u32_decimal("64", "Sector Count"), Ok(Some(64)));
+    assert!(parse_optional_u32_decimal("0", "Sector Count").is_err());
+    assert!(parse_optional_u32_decimal("abc", "Sector Count").is_err());
+}
+
+#[test]
+fn device_info_full_report_formats_hardware_and_storage_details() {
+    let info = DevInfoView {
+        chipset_name: "MT6768 (Helio G85)".to_string(),
+        hw_code: 0x0707,
+        hw_subcode: 0x8A00,
+        hw_ver: 0xCA00,
+        sw_ver: 0x0000,
+        soc_id_hex: "0123456789ABCDEF".to_string(),
+        meid_hex: "FEDCBA9876543210".to_string(),
+        sbc: true,
+        sla: false,
+        daa: true,
+        storage: Some(StorageView {
+            kind_name: "EMMC".to_string(),
+            block_size: 512,
+            total_size: 64 * 1024 * 1024 * 1024,
+            pl1_size: 4 * 1024 * 1024,
+            pl2_size: 4 * 1024 * 1024,
+            user_size: 63 * 1024 * 1024 * 1024,
+            rpmb_size: 4 * 1024 * 1024,
+            cid_hex: "AABBCCDD11223344".to_string(),
+            gp_sizes: Some([0, 0, 0, 0]),
+        }),
+    };
+
+    assert_eq!(info.storage.as_ref().unwrap().rpmb_max_sectors(), 16384);
+
+    let report = info.format_full_report(
+        DeviceConnectionState::Connected(ConnectionType::Da),
+        Some("/dev/ttyACM0"),
+        42,
+    );
+    assert!(report.contains("Connected (DA)"));
+    assert!(report.contains("/dev/ttyACM0"));
+    assert!(report.contains("Partition Count: 42"));
+    assert!(report.contains("MT6768 (Helio G85)"));
+    assert!(report.contains("0x0707 / 0x8A00"));
+    assert!(report.contains("0123456789ABCDEF"));
+    assert!(report.contains("FEDCBA9876543210"));
+    assert!(report.contains("SBC=ON SLA=OFF DAA=ON"));
+    assert!(report.contains("Storage Type: EMMC (block size 512 bytes)"));
+    assert!(report.contains("Storage CID: AABBCCDD11223344"));
 }
