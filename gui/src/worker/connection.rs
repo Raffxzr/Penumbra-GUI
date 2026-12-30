@@ -16,6 +16,7 @@ use penumbra::{Device, DeviceBuilder, Partition};
 
 use crate::logger::{DA_LOG_FILE, build_usb_da_logger};
 use crate::models::{DevInfoView, DeviceConnectionState, PartitionRow};
+use crate::worker::bootloader::{handle_refresh_storage_info, handle_set_bootloader_lock};
 use crate::worker::partitions::{
     handle_dump_all_partitions,
     handle_erase_partitions,
@@ -259,6 +260,9 @@ fn run_device_session(
                 log::info!("Refreshed GPT table: {} partitions", updated.len());
                 let _ = out_tx.send(WorkerOutput::PartitionsUpdated(updated));
             }
+            WorkerInput::RefreshStorageInfo => {
+                handle_refresh_storage_info(&mut dev, out_tx);
+            }
             WorkerInput::ReadPartitions {
                 partition_names,
                 output_dir,
@@ -356,6 +360,9 @@ fn run_device_session(
                     out_tx,
                     cancel_flag,
                 );
+            }
+            WorkerInput::SetBootloaderLock { action } => {
+                handle_set_bootloader_lock(&mut dev, action, out_tx);
             }
             WorkerInput::Reboot(mode) => {
                 log::info!("Sending reboot command ({mode:?})...");

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+pub mod bootloader;
 pub mod connection;
 pub mod partitions;
 pub mod protocol;
