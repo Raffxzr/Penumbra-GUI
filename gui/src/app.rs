@@ -29,6 +29,7 @@ use crate::models::{
     TransferProgress,
     WorkspaceRoute,
 };
+use crate::ui::confirm_dialog::{DestructivePrompt, DestructiveTarget, present_destructive_dialog};
 use crate::ui::devinfo_header::DevInfoHeaderWidgets;
 use crate::ui::log_drawer::LogDrawerWidgets;
 use crate::ui::partition_search::PartitionSearchWidgets;
@@ -44,7 +45,7 @@ use crate::ui::transfer_card::ActiveTransferCardWidgets;
 use crate::ui::waiting_view::WaitingViewWidgets;
 use crate::validators::{auth as auth_validator, da as da_validator, preloader as pl_validator};
 use crate::worker::connection::{WorkerHandle, spawn_worker};
-use crate::worker::protocol::{ConnectRequest, WorkerInput, WorkerOutput};
+use crate::worker::protocol::{ConnectRequest, PartitionWritePlan, WorkerInput, WorkerOutput};
 
 pub const WINDOW_WIDTH: i32 = 1100;
 pub const WINDOW_HEIGHT: i32 = 720;
@@ -95,6 +96,21 @@ pub enum AppMsg {
     },
     DispatchDumpAll {
         output_dir: PathBuf,
+    },
+    ConfirmWritePartitions {
+        items: Vec<PartitionWritePlan>,
+    },
+    DispatchWritePartitions {
+        items: Vec<PartitionWritePlan>,
+    },
+    DispatchErasePartitions {
+        names: Vec<String>,
+    },
+    ConfirmWriteAll {
+        input_dir: PathBuf,
+    },
+    DispatchWriteAll {
+        input_dir: PathBuf,
     },
     SetLogFilter(LogFilter),
     ClearLogs,
@@ -681,6 +697,235 @@ impl Component for PenumbraApp {
             AppMsg::DispatchDumpAll { output_dir } => {
                 self.worker
                     .send(WorkerInput::DumpAllPartitions { output_dir });
+            }
+            AppMsg::RequestErasePartitions(names) => {
+                if self.busy || !self.connection_state.is_connected() || names.is_empty() {
+                    return;
+                }
+                let targets: Vec<DestructiveTarget> = names
+                    .iter()
+                    .filter_map(|name| {
+                        self.partitions
+                            .iter()
+                            .find(|r| r.name.eq_ignore_ascii_case(name))
+                            .map(|row| DestructiveTarget {
+                                name: row.name.clone(),
+                                address: row.address,
+                                size: row.size,
+                                section: row.section.clone(),
+                                source_note: None,
+                            })
+                    })
+                    .collect();
+
+                if targets.is_empty() {
+                    return;
+                }
+
+                let heading = if targets.len() == 1 {
+                    format!("Erase Partition '{}'?", targets[0].name)
+                } else {
+                    format!("Erase {} Selected Partitions?", targets.len())
+                };
+
+                let prompt = DestructivePrompt {
+                    heading,
+                    body: "Erasing flash partitions permanently destroys existing data on the device and cannot be undone.".to_string(),
+                    confirm_label: "Erase Partitions".to_string(),
+                    backend_note: "Executes dev.erase_partition() and reloads the GPT table afterwards.".to_string(),
+                    targets,
+                };
+
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchErasePartitions { names });
+                });
+            }
+            AppMsg::DispatchErasePartitions { names } => {
+                self.worker
+                    .send(WorkerInput::ErasePartitions { partition_names: names });
+            }
+            AppMsg::RequestWritePartitions(names) => {
+                if self.busy || !self.connection_state.is_connected() || names.is_empty() {
+                    return;
+                }
+
+                if names.len() == 1 {
+                    let part_name = names[0].clone();
+                    let dialog = gtk4::FileDialog::builder()
+                        .title(format!("Select Image File for '{part_name}'"))
+                        .modal(true)
+                        .build();
+                    let sender = sender.clone();
+                    dialog.open(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                        if let Ok(file) = res
+                            && let Some(image_path) = file.path()
+                        {
+                            sender.input(AppMsg::ConfirmWritePartitions {
+                                items: vec![PartitionWritePlan {
+                                    partition_name: part_name,
+                                    image_path,
+                                }],
+                            });
+                        }
+                    });
+                } else {
+                    let dialog = gtk4::FileDialog::builder()
+                        .title("Select Directory Containing <partition>.bin Images")
+                        .modal(true)
+                        .build();
+                    let sender = sender.clone();
+                    dialog.select_folder(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                        if let Ok(folder) = res
+                            && let Some(dir) = folder.path()
+                        {
+                            let items: Vec<PartitionWritePlan> = names
+                                .iter()
+                                .filter_map(|name| {
+                                    let bin_path = dir.join(format!("{name}.bin"));
+                                    if bin_path.exists() {
+                                        return Some(PartitionWritePlan {
+                                            partition_name: name.clone(),
+                                            image_path: bin_path,
+                                        });
+                                    }
+                                    let img_path = dir.join(format!("{name}.img"));
+                                    if img_path.exists() {
+                                        return Some(PartitionWritePlan {
+                                            partition_name: name.clone(),
+                                            image_path: img_path,
+                                        });
+                                    }
+                                    None
+                                })
+                                .collect();
+                            sender.input(AppMsg::ConfirmWritePartitions { items });
+                        }
+                    });
+                }
+            }
+            AppMsg::ConfirmWritePartitions { items } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                if items.is_empty() {
+                    self.show_toast("No matching <partition>.bin or .img files found for the selected partitions.");
+                    return;
+                }
+
+                let targets: Vec<DestructiveTarget> = items
+                    .iter()
+                    .filter_map(|plan| {
+                        self.partitions
+                            .iter()
+                            .find(|r| r.name.eq_ignore_ascii_case(&plan.partition_name))
+                            .map(|row| DestructiveTarget {
+                                name: row.name.clone(),
+                                address: row.address,
+                                size: row.size,
+                                section: row.section.clone(),
+                                source_note: plan
+                                    .image_path
+                                    .file_name()
+                                    .map(|f| f.to_string_lossy().into_owned()),
+                            })
+                    })
+                    .collect();
+
+                if targets.is_empty() {
+                    return;
+                }
+
+                let heading = if targets.len() == 1 {
+                    format!("Write Image to '{}'?", targets[0].name)
+                } else {
+                    format!("Write {} Selected Partitions?", targets.len())
+                };
+
+                let prompt = DestructivePrompt {
+                    heading,
+                    body: "Flashing overwrites the target partitions on device storage. Verify each source image before continuing.".to_string(),
+                    confirm_label: "Write Partitions".to_string(),
+                    backend_note: "Executes dev.write_partition() and reloads the GPT table afterwards.".to_string(),
+                    targets,
+                };
+
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchWritePartitions { items });
+                });
+            }
+            AppMsg::DispatchWritePartitions { items } => {
+                self.worker.send(WorkerInput::WritePartitions { items });
+            }
+            AppMsg::RequestWriteAll => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Select Input Directory for Write All (<partition>.bin)")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.select_folder(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(folder) = res
+                        && let Some(input_dir) = folder.path()
+                    {
+                        sender.input(AppMsg::ConfirmWriteAll { input_dir });
+                    }
+                });
+            }
+            AppMsg::ConfirmWriteAll { input_dir } => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let targets: Vec<DestructiveTarget> = self
+                    .partitions
+                    .iter()
+                    .filter(|row| row.size > 0)
+                    .filter_map(|row| {
+                        let candidate = input_dir.join(format!("{}.bin", row.name));
+                        if candidate.exists() {
+                            Some(DestructiveTarget {
+                                name: row.name.clone(),
+                                address: row.address,
+                                size: row.size,
+                                section: row.section.clone(),
+                                source_note: Some(format!("{}.bin", row.name)),
+                            })
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+
+                if targets.is_empty() {
+                    self.show_toast(&format!(
+                        "No matching <partition>.bin files found in {}",
+                        input_dir.display()
+                    ));
+                    return;
+                }
+
+                let prompt = DestructivePrompt {
+                    heading: format!("Write All {} Matching Partitions?", targets.len()),
+                    body: format!(
+                        "Every matching <partition>.bin file in {} will be flashed to the device.",
+                        input_dir.display()
+                    ),
+                    confirm_label: "Write All Partitions".to_string(),
+                    backend_note: "Executes dev.write_partition() sequentially and reloads GPT afterwards.".to_string(),
+                    targets,
+                };
+
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchWriteAll { input_dir });
+                });
+            }
+            AppMsg::DispatchWriteAll { input_dir } => {
+                self.worker
+                    .send(WorkerInput::WriteAllPartitions { input_dir });
             }
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
