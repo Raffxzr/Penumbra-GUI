@@ -25,6 +25,7 @@ use crate::models::{
     LogFilter,
     PartitionRow,
     PortBackendOption,
+    ScatterDocument,
     SessionConfig,
     TransferProgress,
     WindowButtonStyle,
@@ -45,7 +46,12 @@ use crate::ui::sidebar_nav::SidebarNavWidgets;
 use crate::ui::sidebar_status::SidebarStatusWidgets;
 use crate::ui::transfer_card::ActiveTransferCardWidgets;
 use crate::ui::waiting_view::WaitingViewWidgets;
-use crate::validators::{auth as auth_validator, da as da_validator, preloader as pl_validator};
+use crate::validators::{
+    auth as auth_validator,
+    da as da_validator,
+    preloader as pl_validator,
+    scatter as scatter_validator,
+};
 use crate::worker::connection::{WorkerHandle, spawn_worker};
 use crate::worker::protocol::{
     ConnectRequest,
@@ -149,6 +155,8 @@ pub struct PenumbraApp {
     pub port_name: Option<String>,
     pub partitions: Vec<PartitionRow>,
     pub search_query: String,
+    pub scatter_doc: Option<ScatterDocument>,
+    pub scatter_error: Option<String>,
     pub active_activity: Activity,
     pub active_transfer: Option<TransferProgress>,
     pub busy: bool,
@@ -385,18 +393,20 @@ impl Component for PenumbraApp {
         let partition_toolbar = PartitionToolbarWidgets::new(&sender);
         let partition_search = PartitionSearchWidgets::new(&sender);
         let transfer_card = ActiveTransferCardWidgets::new(&sender);
+        transfer_card.container.set_margin_top(12);
+        transfer_card.container.set_margin_start(20);
+        transfer_card.container.set_margin_end(20);
         let partition_table = PartitionTableWidgets::new(&sender);
         partitions_page.append(&devinfo_header.container);
         partitions_page.append(&partition_toolbar.container);
         partitions_page.append(&partition_search.container);
-        partitions_page.append(&transfer_card.container);
         partitions_page.append(&partition_table.container);
         content_stack.add_named(
             &partitions_page,
             Some(route_stack_name(WorkspaceRoute::Partitions)),
         );
 
-        let secondary_views = SecondaryViews::new();
+        let secondary_views = SecondaryViews::new(&root, &sender);
         secondary_views.register_in_stack(&content_stack);
 
         let log_drawer = LogDrawerWidgets::new(&sender);
@@ -406,6 +416,7 @@ impl Component for PenumbraApp {
             .hexpand(true)
             .vexpand(true)
             .build();
+        content_root.append(&transfer_card.container);
         content_root.append(&content_stack);
         content_root.append(&log_drawer.container);
 
@@ -466,6 +477,8 @@ impl Component for PenumbraApp {
             port_name: None,
             partitions: Vec::new(),
             search_query: String::new(),
+            scatter_doc: None,
+            scatter_error: None,
             active_activity: Activity::Idle,
             active_transfer: None,
             busy: false,
@@ -994,12 +1007,113 @@ impl Component for PenumbraApp {
                 self.worker
                     .send(WorkerInput::WriteAllPartitions { input_dir });
             }
-            AppMsg::LoadScatterFile(_)
-            | AppMsg::ClearScatterFile
-            | AppMsg::ToggleScatterEntry { .. }
-            | AppMsg::SetAllScatterSelected(_)
-            | AppMsg::RequestFlashScatter
-            | AppMsg::DispatchFlashScatter(_) => {}
+            AppMsg::LoadScatterFile(path) => {
+                if self.busy {
+                    return;
+                }
+                match scatter_validator::parse_scatter_file(&path) {
+                    Ok(doc) => {
+                        log::info!(
+                            "Loaded {} scatter file {} ({} entries, {} flashable)",
+                            doc.format_label,
+                            path.display(),
+                            doc.total_count(),
+                            doc.flashable_count()
+                        );
+                        self.scatter_doc = Some(doc);
+                        self.scatter_error = None;
+                    }
+                    Err(err) => {
+                        log::warn!("Scatter parse failed ({}): {err}", path.display());
+                        self.scatter_doc = None;
+                        self.scatter_error = Some(err.clone());
+                        self.show_toast(&err);
+                    }
+                }
+            }
+            AppMsg::ClearScatterFile => {
+                if !self.busy {
+                    self.scatter_doc = None;
+                    self.scatter_error = None;
+                }
+            }
+            AppMsg::ToggleScatterEntry { index, selected } => {
+                if self.busy {
+                    return;
+                }
+                if let Some(ref mut doc) = self.scatter_doc
+                    && let Some(entry) = doc.entries.get_mut(index)
+                    && entry.is_flashable()
+                {
+                    entry.selected = selected;
+                }
+            }
+            AppMsg::SetAllScatterSelected(selected) => {
+                if self.busy {
+                    return;
+                }
+                if let Some(ref mut doc) = self.scatter_doc {
+                    for entry in &mut doc.entries {
+                        entry.selected = selected && entry.is_flashable();
+                    }
+                }
+            }
+            AppMsg::RequestFlashScatter => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let Some(ref doc) = self.scatter_doc else {
+                    self.show_toast("Load a scatter file first.");
+                    return;
+                };
+
+                let mut items = Vec::new();
+                let mut targets = Vec::new();
+                for entry in &doc.entries {
+                    if !entry.selected || !entry.is_flashable() {
+                        continue;
+                    }
+                    if let Some(ref image_path) = entry.resolved_path {
+                        let size = entry.effective_size();
+                        items.push(ScatterFlashItem {
+                            partition_name: entry.partition_name.clone(),
+                            image_path: image_path.clone(),
+                            address: entry.address,
+                            size,
+                        });
+                        targets.push(DestructiveTarget {
+                            name: entry.partition_name.clone(),
+                            address: entry.address,
+                            size,
+                            section: entry.section.clone(),
+                            source_note: entry.file_name.clone(),
+                        });
+                    }
+                }
+
+                if items.is_empty() {
+                    self.show_toast("Select at least one flashable scatter partition.");
+                    return;
+                }
+
+                let prompt = DestructivePrompt {
+                    heading: format!("Flash {} Scatter Partition(s)?", targets.len()),
+                    body: "Flashing scatter images overwrites device partitions permanently. Confirm the scatter definition and image files match this exact chipset."
+                        .to_string(),
+                    confirm_label: "Flash Selected".to_string(),
+                    backend_note: "Executes dev.write_partition() for each checked scatter entry and reloads GPT afterwards."
+                        .to_string(),
+                    targets,
+                };
+
+                let sender = sender.clone();
+                present_destructive_dialog(root, prompt, move || {
+                    sender.input(AppMsg::DispatchFlashScatter(items));
+                });
+            }
+            AppMsg::DispatchFlashScatter(items) => {
+                self.worker.send(WorkerInput::FlashScatterItems { items });
+            }
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
@@ -1206,6 +1320,12 @@ impl Component for PenumbraApp {
             self.log_filter,
             self.session.da_log_level,
             self.session.usb_log,
+        );
+        self.secondary_views.scatter.update(
+            self.scatter_doc.as_ref(),
+            self.scatter_error.as_deref(),
+            self.connection_state.is_connected(),
+            self.busy,
         );
         self.secondary_views.device_info.update(self.devinfo.as_ref());
     }

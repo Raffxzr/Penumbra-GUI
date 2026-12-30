@@ -63,20 +63,27 @@ pub fn present_destructive_dialog<F>(
             .css_classes(["mono-sm"])
             .build();
 
-        let meta = match &target.source_note {
-            Some(src) => format!(
-                "0x{:012X} | {} | {} | <- {}",
-                target.address,
-                human_bytes(target.size as f64),
-                target.section,
-                src
-            ),
-            None => format!(
-                "0x{:012X} | {} | {}",
-                target.address,
-                human_bytes(target.size as f64),
-                target.section
-            ),
+        let meta = if target.size == 0 && target.address == 0 {
+            match &target.source_note {
+                Some(src) => format!("{} | {}", target.section, src),
+                None => target.section.clone(),
+            }
+        } else {
+            match &target.source_note {
+                Some(src) => format!(
+                    "0x{:012X} | {} | {} | <- {}",
+                    target.address,
+                    human_bytes(target.size as f64),
+                    target.section,
+                    src
+                ),
+                None => format!(
+                    "0x{:012X} | {} | {}",
+                    target.address,
+                    human_bytes(target.size as f64),
+                    target.section
+                ),
+            }
         };
 
         let meta_label = gtk4::Label::builder()

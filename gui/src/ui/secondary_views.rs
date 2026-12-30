@@ -5,8 +5,11 @@
 use adw::prelude::*;
 use human_bytes::human_bytes;
 use libadwaita as adw;
+use relm4::ComponentSender;
 
+use crate::app::PenumbraApp;
 use crate::models::{DevInfoView, WorkspaceRoute};
+use crate::ui::scatter_view::ScatterViewWidgets;
 
 pub struct DeviceInfoPageWidgets {
     pub root: gtk4::ScrolledWindow,
@@ -151,7 +154,7 @@ impl DeviceInfoPageWidgets {
 }
 
 pub struct SecondaryViews {
-    pub scatter: gtk4::Widget,
+    pub scatter: ScatterViewWidgets,
     pub rpmb: gtk4::Widget,
     pub bootloader: gtk4::Widget,
     pub device_info: DeviceInfoPageWidgets,
@@ -159,16 +162,8 @@ pub struct SecondaryViews {
 }
 
 impl SecondaryViews {
-    pub fn new() -> Self {
-        let scatter = build_milestone_stub(
-            "document-properties-symbolic",
-            "Scatter Flash (Coming Soon)",
-            "Planned for Milestone 2. Parses .txt and .xml scatter files and flashes images through dev.flash_scatter.",
-            &[
-                "Scatter file picker (*.txt, *.xml) with file-existence preflight",
-                "Target partition preview and destructive confirmation gate",
-            ],
-        );
+    pub fn new(window: &adw::ApplicationWindow, sender: &ComponentSender<PenumbraApp>) -> Self {
+        let scatter = ScatterViewWidgets::new(window, sender);
 
         let rpmb = build_milestone_stub(
             "dialog-password-symbolic",
@@ -213,7 +208,10 @@ impl SecondaryViews {
     }
 
     pub fn register_in_stack(&self, stack: &gtk4::Stack) {
-        stack.add_named(&self.scatter, Some(route_stack_name(WorkspaceRoute::Scatter)));
+        stack.add_named(
+            &self.scatter.container,
+            Some(route_stack_name(WorkspaceRoute::Scatter)),
+        );
         stack.add_named(&self.rpmb, Some(route_stack_name(WorkspaceRoute::Rpmb)));
         stack.add_named(
             &self.bootloader,
