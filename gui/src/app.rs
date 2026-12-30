@@ -178,6 +178,12 @@ pub enum AppMsg {
     },
     RequestBootloaderAction(BootloaderAction),
     DispatchBootloaderAction(BootloaderAction),
+    RefreshStorageInfo,
+    CopyText {
+        label: &'static str,
+        value: String,
+    },
+    CopyAllDeviceInfo,
     SetLogFilter(LogFilter),
     ClearLogs,
     CopyLogs,
@@ -1399,6 +1405,31 @@ impl Component for PenumbraApp {
                 self.bootloader_status = Some(format!("{} in progress...", action.label()));
                 self.worker.send(WorkerInput::SetBootloaderLock { action });
             }
+            AppMsg::RefreshStorageInfo => {
+                if !self.busy && self.connection_state.is_connected() {
+                    self.worker.send(WorkerInput::RefreshStorageInfo);
+                }
+            }
+            AppMsg::CopyText { label, value } => {
+                if let Some(display) = gdk::Display::default() {
+                    display.clipboard().set_text(&value);
+                    self.show_toast(&format!("Copied {label} to clipboard."));
+                }
+            }
+            AppMsg::CopyAllDeviceInfo => {
+                let Some(ref info) = self.devinfo else {
+                    return;
+                };
+                let report = info.format_full_report(
+                    self.connection_state,
+                    self.port_name.as_deref(),
+                    self.partitions.len(),
+                );
+                if let Some(display) = gdk::Display::default() {
+                    display.clipboard().set_text(&report);
+                    self.show_toast("Copied device info report to clipboard.");
+                }
+            }
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
@@ -1625,6 +1656,12 @@ impl Component for PenumbraApp {
             self.connection_state.is_connected(),
             self.busy,
         );
-        self.secondary_views.device_info.update(self.devinfo.as_ref());
+        self.secondary_views.device_info.update(
+            self.devinfo.as_ref(),
+            self.connection_state,
+            self.port_name.as_deref(),
+            self.partitions.len(),
+            self.busy,
+        );
     }
 }

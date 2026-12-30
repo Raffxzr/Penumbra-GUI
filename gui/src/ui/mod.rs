@@ -2,6 +2,7 @@
 
 pub mod bootloader_view;
 pub mod confirm_dialog;
+pub mod device_info_view;
 pub mod devinfo_header;
 pub mod log_drawer;
 pub mod partition_search;
