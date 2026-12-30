@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 pub mod devinfo_header;
+pub mod log_drawer;
 pub mod partition_search;
 pub mod partition_table;
 pub mod partition_toolbar;

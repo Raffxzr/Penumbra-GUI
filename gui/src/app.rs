@@ -30,6 +30,7 @@ use crate::models::{
     WorkspaceRoute,
 };
 use crate::ui::devinfo_header::DevInfoHeaderWidgets;
+use crate::ui::log_drawer::LogDrawerWidgets;
 use crate::ui::partition_search::PartitionSearchWidgets;
 use crate::ui::partition_table::PartitionTableWidgets;
 use crate::ui::partition_toolbar::PartitionToolbarWidgets;
@@ -138,6 +139,7 @@ pub struct PenumbraApp {
     pub partition_search: PartitionSearchWidgets,
     pub partition_table: PartitionTableWidgets,
     pub transfer_card: ActiveTransferCardWidgets,
+    pub log_drawer: LogDrawerWidgets,
 }
 
 impl PenumbraApp {
@@ -335,12 +337,15 @@ impl Component for PenumbraApp {
         let secondary_views = SecondaryViews::new();
         secondary_views.register_in_stack(&content_stack);
 
+        let log_drawer = LogDrawerWidgets::new(&sender);
+
         let content_root = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
             .hexpand(true)
             .vexpand(true)
             .build();
         content_root.append(&content_stack);
+        content_root.append(&log_drawer.container);
 
         let content_toolbar = adw::ToolbarView::new();
         content_toolbar.add_top_bar(&content_header);
@@ -424,6 +429,7 @@ impl Component for PenumbraApp {
             partition_search,
             partition_table,
             transfer_card,
+            log_drawer,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -819,6 +825,12 @@ impl Component for PenumbraApp {
             self.connection_state.is_connected(),
             self.busy,
             active_partition_name,
+        );
+        self.log_drawer.update(
+            self.logs_open,
+            &self.log_entries,
+            self.log_filter,
+            self.session.da_log_level,
         );
         self.secondary_views.device_info.update(self.devinfo.as_ref());
     }
