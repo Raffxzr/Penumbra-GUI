@@ -39,6 +39,7 @@ use crate::ui::secondary_views::{SecondaryViews, route_stack_name};
 use crate::ui::session_files::{SessionFileSlot, SessionFilesWidgets};
 use crate::ui::sidebar_nav::SidebarNavWidgets;
 use crate::ui::sidebar_status::SidebarStatusWidgets;
+use crate::ui::transfer_card::ActiveTransferCardWidgets;
 use crate::ui::waiting_view::WaitingViewWidgets;
 use crate::validators::{auth as auth_validator, da as da_validator, preloader as pl_validator};
 use crate::worker::connection::{WorkerHandle, spawn_worker};
@@ -135,6 +136,7 @@ pub struct PenumbraApp {
     pub partition_toolbar: PartitionToolbarWidgets,
     pub partition_search: PartitionSearchWidgets,
     pub partition_table: PartitionTableWidgets,
+    pub transfer_card: ActiveTransferCardWidgets,
 }
 
 impl PenumbraApp {
@@ -317,10 +319,12 @@ impl Component for PenumbraApp {
         let devinfo_header = DevInfoHeaderWidgets::new();
         let partition_toolbar = PartitionToolbarWidgets::new(&sender);
         let partition_search = PartitionSearchWidgets::new(&sender);
+        let transfer_card = ActiveTransferCardWidgets::new(&sender);
         let partition_table = PartitionTableWidgets::new(&sender);
         partitions_page.append(&devinfo_header.container);
         partitions_page.append(&partition_toolbar.container);
         partitions_page.append(&partition_search.container);
+        partitions_page.append(&transfer_card.container);
         partitions_page.append(&partition_table.container);
         content_stack.add_named(
             &partitions_page,
@@ -417,6 +421,7 @@ impl Component for PenumbraApp {
             partition_toolbar,
             partition_search,
             partition_table,
+            transfer_card,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -776,6 +781,7 @@ impl Component for PenumbraApp {
             .as_ref()
             .and_then(|t| t.queue.get(t.current_index))
             .map(|q| q.name.as_str());
+        self.transfer_card.update(self.active_transfer.as_ref());
         self.partition_table.update(
             &self.partitions,
             &self.search_query,

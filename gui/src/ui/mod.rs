@@ -10,4 +10,5 @@ pub mod secondary_views;
 pub mod session_files;
 pub mod sidebar_nav;
 pub mod sidebar_status;
+pub mod transfer_card;
 pub mod waiting_view;
