@@ -1,0 +1,27 @@
+[package]
+name = "penumbra-gui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "Native GTK4 + Libadwaita desktop GUI for Penumbra MediaTek flashing workflows."
+
+[[bin]]
+name = "penumbra-gui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.100"
+chrono = "0.4.45"
+config = "0.15.19"
+dirs = "6.0.0"
+gtk4 = { version = "0.11", features = ["gnome_46"] }
+hex = "0.4.3"
+human_bytes = "0.4.3"
+libadwaita = { version = "0.9", features = ["v1_5"] }
+log = "0.4.28"
+penumbra = { path = "../core", package = "penumbra-mtk" }
+relm4 = { version = "0.11", features = ["libadwaita", "gnome_46"] }
+serde = { version = "1.0.228", features = ["derive"] }
+toml = "0.9.10"
