@@ -2,6 +2,7 @@
 
 pub mod devinfo_header;
 pub mod partition_search;
+pub mod partition_table;
 pub mod partition_toolbar;
 pub mod port_logging;
 pub mod preferences_dialog;

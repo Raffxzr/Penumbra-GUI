@@ -31,6 +31,7 @@ use crate::models::{
 };
 use crate::ui::devinfo_header::DevInfoHeaderWidgets;
 use crate::ui::partition_search::PartitionSearchWidgets;
+use crate::ui::partition_table::PartitionTableWidgets;
 use crate::ui::partition_toolbar::PartitionToolbarWidgets;
 use crate::ui::port_logging::PortLoggingWidgets;
 use crate::ui::preferences_dialog::present_preferences_dialog;
@@ -133,6 +134,7 @@ pub struct PenumbraApp {
     pub devinfo_header: DevInfoHeaderWidgets,
     pub partition_toolbar: PartitionToolbarWidgets,
     pub partition_search: PartitionSearchWidgets,
+    pub partition_table: PartitionTableWidgets,
 }
 
 impl PenumbraApp {
@@ -315,9 +317,11 @@ impl Component for PenumbraApp {
         let devinfo_header = DevInfoHeaderWidgets::new();
         let partition_toolbar = PartitionToolbarWidgets::new(&sender);
         let partition_search = PartitionSearchWidgets::new(&sender);
+        let partition_table = PartitionTableWidgets::new(&sender);
         partitions_page.append(&devinfo_header.container);
         partitions_page.append(&partition_toolbar.container);
         partitions_page.append(&partition_search.container);
+        partitions_page.append(&partition_table.container);
         content_stack.add_named(
             &partitions_page,
             Some(route_stack_name(WorkspaceRoute::Partitions)),
@@ -412,6 +416,7 @@ impl Component for PenumbraApp {
             devinfo_header,
             partition_toolbar,
             partition_search,
+            partition_table,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -573,6 +578,19 @@ impl Component for PenumbraApp {
             }
             AppMsg::SetSearchQuery(query) => {
                 self.search_query = query;
+            }
+            AppMsg::TogglePartitionSelected { name, selected } => {
+                if let Some(row) = self.partitions.iter_mut().find(|r| r.name == name) {
+                    row.selected = selected;
+                }
+            }
+            AppMsg::SelectAllFiltered(selected) => {
+                let needle = self.search_query.trim().to_ascii_lowercase();
+                for row in &mut self.partitions {
+                    if needle.is_empty() || row.name.to_ascii_lowercase().contains(&needle) {
+                        row.selected = selected;
+                    }
+                }
             }
             AppMsg::RequestReadSelected => {
                 let names = self.selected_partition_names();
@@ -752,6 +770,18 @@ impl Component for PenumbraApp {
             self.partitions.len(),
             self.connection_state.is_connected(),
             self.busy,
+        );
+        let active_partition_name = self
+            .active_transfer
+            .as_ref()
+            .and_then(|t| t.queue.get(t.current_index))
+            .map(|q| q.name.as_str());
+        self.partition_table.update(
+            &self.partitions,
+            &self.search_query,
+            self.connection_state.is_connected(),
+            self.busy,
+            active_partition_name,
         );
         self.secondary_views.device_info.update(self.devinfo.as_ref());
     }
