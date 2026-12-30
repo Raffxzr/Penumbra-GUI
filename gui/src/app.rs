@@ -123,6 +123,7 @@ pub struct PenumbraApp {
     pub toast_overlay: adw::ToastOverlay,
     pub content_stack: gtk4::Stack,
     pub content_title: adw::WindowTitle,
+    pub prefs_button: gtk4::Button,
     pub logs_toggle: gtk4::ToggleButton,
     pub split_view: adw::NavigationSplitView,
     pub sidebar_status: SidebarStatusWidgets,
@@ -408,6 +409,7 @@ impl Component for PenumbraApp {
             toast_overlay,
             content_stack,
             content_title,
+            prefs_button: prefs_btn,
             logs_toggle,
             split_view,
             sidebar_status,
@@ -447,6 +449,9 @@ impl Component for PenumbraApp {
                 }
             }
             AppMsg::OpenPreferences => {
+                if self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting) {
+                    return;
+                }
                 present_preferences_dialog(root, &self.config, &self.session, &sender);
             }
             AppMsg::SavePreferences {
@@ -577,19 +582,30 @@ impl Component for PenumbraApp {
                 }
             }
             AppMsg::FocusPartitionSearch => {
-                if self.route == WorkspaceRoute::Partitions && self.connection_state.is_connected() {
+                if !self.busy
+                    && self.route == WorkspaceRoute::Partitions
+                    && self.connection_state.is_connected()
+                {
                     self.partition_search.focus_search();
                 }
             }
             AppMsg::SetSearchQuery(query) => {
-                self.search_query = query;
+                if !self.busy {
+                    self.search_query = query;
+                }
             }
             AppMsg::TogglePartitionSelected { name, selected } => {
+                if self.busy {
+                    return;
+                }
                 if let Some(row) = self.partitions.iter_mut().find(|r| r.name == name) {
                     row.selected = selected;
                 }
             }
             AppMsg::SelectAllFiltered(selected) => {
+                if self.busy {
+                    return;
+                }
                 let needle = self.search_query.trim().to_ascii_lowercase();
                 for row in &mut self.partitions {
                     if needle.is_empty() || row.name.to_ascii_lowercase().contains(&needle) {
@@ -660,6 +676,9 @@ impl Component for PenumbraApp {
                     .send(WorkerInput::DumpAllPartitions { output_dir });
             }
             AppMsg::CancelOperation => {
+                if let Some(ref mut transfer) = self.active_transfer {
+                    transfer.cancelling = true;
+                }
                 self.worker.cancel();
             }
             AppMsg::WorkerEvent(event) => match event {
@@ -750,6 +769,18 @@ impl Component for PenumbraApp {
             .update(self.connection_state, &self.session, &self.status_banner);
         let session_locked =
             self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting);
+        self.prefs_button.set_sensitive(!session_locked);
+        if let Some(ref transfer) = self.active_transfer {
+            self.content_title.set_subtitle(&format!(
+                "{} ({}%)",
+                transfer.operation_title,
+                transfer.percent()
+            ));
+        } else if let Some(ref info) = self.devinfo {
+            self.content_title.set_subtitle(&info.chipset_name);
+        } else {
+            self.content_title.set_subtitle("");
+        }
         self.session_files.update(&self.session, session_locked);
         self.port_logging.update(&self.session, session_locked);
         self.devinfo_header.update(self.devinfo.as_ref());

@@ -191,6 +191,13 @@ impl PartitionTableWidgets {
         self.footer_refresh_btn.set_sensitive(connected && !busy);
 
         let sig = compute_render_signature(&filtered, busy, active_partition_name);
+        if busy {
+            self.list_box.set_sensitive(false);
+            self.list_box.add_css_class("partition-row-locked");
+        } else {
+            self.list_box.set_sensitive(true);
+            self.list_box.remove_css_class("partition-row-locked");
+        }
         if sig == self.last_render_sig.get() {
             return;
         }
