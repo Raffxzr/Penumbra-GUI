@@ -29,6 +29,7 @@ use crate::models::{
     TransferProgress,
     WorkspaceRoute,
 };
+use crate::ui::devinfo_header::DevInfoHeaderWidgets;
 use crate::ui::port_logging::PortLoggingWidgets;
 use crate::ui::preferences_dialog::present_preferences_dialog;
 use crate::ui::secondary_views::{SecondaryViews, route_stack_name};
@@ -115,6 +116,8 @@ pub struct PenumbraApp {
     pub session_files: SessionFilesWidgets,
     pub port_logging: PortLoggingWidgets,
     pub secondary_views: SecondaryViews,
+    pub partitions_page: gtk4::Box,
+    pub devinfo_header: DevInfoHeaderWidgets,
 }
 
 impl PenumbraApp {
@@ -276,6 +279,23 @@ impl Component for PenumbraApp {
         waiting_view.groups_box.append(&port_logging.group);
         content_stack.add_named(&waiting_view.root, Some(route_stack_name(WorkspaceRoute::Connection)));
 
+        let partitions_page = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(12)
+            .margin_top(16)
+            .margin_bottom(16)
+            .margin_start(20)
+            .margin_end(20)
+            .hexpand(true)
+            .vexpand(true)
+            .build();
+        let devinfo_header = DevInfoHeaderWidgets::new();
+        partitions_page.append(&devinfo_header.container);
+        content_stack.add_named(
+            &partitions_page,
+            Some(route_stack_name(WorkspaceRoute::Partitions)),
+        );
+
         let secondary_views = SecondaryViews::new();
         secondary_views.register_in_stack(&content_stack);
 
@@ -357,6 +377,8 @@ impl Component for PenumbraApp {
             session_files,
             port_logging,
             secondary_views,
+            partitions_page,
+            devinfo_header,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -531,6 +553,8 @@ impl Component for PenumbraApp {
                     self.port_name = Some(port_name);
                     self.route = WorkspaceRoute::Partitions;
                     self.content_title.set_title(self.route.title());
+                    self.content_stack
+                        .set_visible_child_name(route_stack_name(self.route));
                 }
                 WorkerOutput::PartitionsUpdated(rows) => {
                     self.partitions = rows;
@@ -602,6 +626,7 @@ impl Component for PenumbraApp {
             self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting);
         self.session_files.update(&self.session, session_locked);
         self.port_logging.update(&self.session, session_locked);
+        self.devinfo_header.update(self.devinfo.as_ref());
         self.secondary_views.device_info.update(self.devinfo.as_ref());
     }
 }

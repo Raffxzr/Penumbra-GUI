@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+pub mod devinfo_header;
 pub mod port_logging;
 pub mod preferences_dialog;
 pub mod secondary_views;
