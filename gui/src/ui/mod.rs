@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+pub mod advanced_offset;
 pub mod bootloader_view;
 pub mod confirm_dialog;
 pub mod device_info_view;

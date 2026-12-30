@@ -29,6 +29,7 @@ use crate::models::{
     RpmbRegionOption,
     ScatterDocument,
     SessionConfig,
+    StorageSectionOption,
     TransferProgress,
     WindowButtonStyle,
     WindowControlsConfig,
@@ -184,6 +185,44 @@ pub enum AppMsg {
         value: String,
     },
     CopyAllDeviceInfo,
+    RequestReadOffset {
+        section: StorageSectionOption,
+        address: u64,
+        length: u64,
+    },
+    DispatchReadOffset {
+        section: StorageSectionOption,
+        address: u64,
+        length: u64,
+        output_file: PathBuf,
+    },
+    RequestWriteOffset {
+        section: StorageSectionOption,
+        address: u64,
+        length: u64,
+    },
+    ConfirmWriteOffset {
+        section: StorageSectionOption,
+        address: u64,
+        length: u64,
+        input_file: PathBuf,
+    },
+    DispatchWriteOffset {
+        section: StorageSectionOption,
+        address: u64,
+        length: u64,
+        input_file: PathBuf,
+    },
+    RequestEraseOffset {
+        section: StorageSectionOption,
+        address: u64,
+        length: u64,
+    },
+    DispatchEraseOffset {
+        section: StorageSectionOption,
+        address: u64,
+        length: u64,
+    },
     SetLogFilter(LogFilter),
     ClearLogs,
     CopyLogs,
@@ -1430,6 +1469,13 @@ impl Component for PenumbraApp {
                     self.show_toast("Copied device info report to clipboard.");
                 }
             }
+            AppMsg::RequestReadOffset { .. }
+            | AppMsg::DispatchReadOffset { .. }
+            | AppMsg::RequestWriteOffset { .. }
+            | AppMsg::ConfirmWriteOffset { .. }
+            | AppMsg::DispatchWriteOffset { .. }
+            | AppMsg::RequestEraseOffset { .. }
+            | AppMsg::DispatchEraseOffset { .. } => {}
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
