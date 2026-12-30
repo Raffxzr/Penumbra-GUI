@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -19,6 +20,7 @@ use crate::models::{
     DaLogLevelOption,
     DevInfoView,
     DeviceConnectionState,
+    FileValidationState,
     LogEntry,
     LogFilter,
     PartitionRow,
@@ -27,9 +29,11 @@ use crate::models::{
     TransferProgress,
     WorkspaceRoute,
 };
+use crate::ui::session_files::{SessionFileSlot, SessionFilesWidgets};
 use crate::ui::sidebar_nav::SidebarNavWidgets;
 use crate::ui::sidebar_status::SidebarStatusWidgets;
 use crate::ui::waiting_view::WaitingViewWidgets;
+use crate::validators::{auth as auth_validator, da as da_validator, preloader as pl_validator};
 use crate::worker::connection::{WorkerHandle, spawn_worker};
 use crate::worker::protocol::{ConnectRequest, WorkerInput, WorkerOutput};
 
@@ -50,6 +54,11 @@ pub enum AppMsg {
     },
     SetPortBackend(PortBackendOption),
     SetUsbLog(bool),
+    SelectSessionFile {
+        slot: SessionFileSlot,
+        path: PathBuf,
+    },
+    ClearSessionFile(SessionFileSlot),
     StartConnect,
     CancelOperation,
     DisconnectDevice,
@@ -100,6 +109,7 @@ pub struct PenumbraApp {
     pub sidebar_status: SidebarStatusWidgets,
     pub sidebar_nav: SidebarNavWidgets,
     pub waiting_view: WaitingViewWidgets,
+    pub session_files: SessionFilesWidgets,
 }
 
 impl PenumbraApp {
@@ -255,6 +265,8 @@ impl Component for PenumbraApp {
             .build();
 
         let waiting_view = WaitingViewWidgets::new(&sender);
+        let session_files = SessionFilesWidgets::new(&root, &sender);
+        waiting_view.groups_box.append(&session_files.group);
         content_stack.add_named(&waiting_view.root, Some("connection"));
 
         let content_root = gtk4::Box::builder()
@@ -309,6 +321,7 @@ impl Component for PenumbraApp {
             sidebar_status,
             sidebar_nav,
             waiting_view,
+            session_files,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -338,6 +351,68 @@ impl Component for PenumbraApp {
             AppMsg::SetUsbLog(enabled) => {
                 self.session.usb_log = enabled;
             }
+            AppMsg::SelectSessionFile { slot, path } => match slot {
+                SessionFileSlot::Da => {
+                    let result = da_validator::validate_da_file(&path);
+                    let valid = matches!(result.state, FileValidationState::Valid { .. });
+                    if let FileValidationState::Invalid { ref reason } = result.state {
+                        log::warn!("DA validation failed ({}): {reason}", path.display());
+                        self.show_toast(&format!("Invalid DA file: {reason}"));
+                    } else {
+                        log::info!("Loaded valid DA binary: {}", path.display());
+                        self.status_banner =
+                            "Download Agent validated. Click Enter DA Mode to connect.".to_string();
+                    }
+                    self.session.da_path = Some(path);
+                    self.session.da_bytes = valid.then_some(result.bytes);
+                    self.session.da_state = result.state;
+                }
+                SessionFileSlot::Preloader => {
+                    let result = pl_validator::validate_preloader_file(&path);
+                    let valid = matches!(result.state, FileValidationState::Valid { .. });
+                    if let FileValidationState::Invalid { ref reason } = result.state {
+                        log::warn!("Preloader validation failed ({}): {reason}", path.display());
+                        self.show_toast(&format!("Invalid Preloader file: {reason}"));
+                    } else {
+                        log::info!("Loaded valid Preloader binary: {}", path.display());
+                    }
+                    self.session.preloader_path = Some(path);
+                    self.session.preloader_bytes = valid.then_some(result.bytes);
+                    self.session.preloader_state = result.state;
+                }
+                SessionFileSlot::Auth => {
+                    let result = auth_validator::validate_auth_file(&path);
+                    let valid = matches!(result.state, FileValidationState::Valid { .. });
+                    if let FileValidationState::Invalid { ref reason } = result.state {
+                        log::warn!("Auth validation failed ({}): {reason}", path.display());
+                        self.show_toast(&format!("Invalid Auth file: {reason}"));
+                    } else {
+                        log::info!("Loaded valid Auth file: {}", path.display());
+                    }
+                    self.session.auth_path = Some(path);
+                    self.session.auth_bytes = valid.then_some(result.bytes);
+                    self.session.auth_state = result.state;
+                }
+            },
+            AppMsg::ClearSessionFile(slot) => match slot {
+                SessionFileSlot::Da => {
+                    self.session.da_path = None;
+                    self.session.da_bytes = None;
+                    self.session.da_state = FileValidationState::Unset;
+                    self.status_banner =
+                        "Select a valid Download Agent binary to begin.".to_string();
+                }
+                SessionFileSlot::Preloader => {
+                    self.session.preloader_path = None;
+                    self.session.preloader_bytes = None;
+                    self.session.preloader_state = FileValidationState::Unset;
+                }
+                SessionFileSlot::Auth => {
+                    self.session.auth_path = None;
+                    self.session.auth_bytes = None;
+                    self.session.auth_state = FileValidationState::Unset;
+                }
+            },
             AppMsg::StartConnect => {
                 if self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting) {
                     return;
@@ -461,5 +536,8 @@ impl Component for PenumbraApp {
         );
         self.waiting_view
             .update(self.connection_state, &self.session, &self.status_banner);
+        let session_locked =
+            self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting);
+        self.session_files.update(&self.session, session_locked);
     }
 }
