@@ -29,6 +29,7 @@ use crate::models::{
     TransferProgress,
     WorkspaceRoute,
 };
+use crate::ui::port_logging::PortLoggingWidgets;
 use crate::ui::session_files::{SessionFileSlot, SessionFilesWidgets};
 use crate::ui::sidebar_nav::SidebarNavWidgets;
 use crate::ui::sidebar_status::SidebarStatusWidgets;
@@ -110,6 +111,7 @@ pub struct PenumbraApp {
     pub sidebar_nav: SidebarNavWidgets,
     pub waiting_view: WaitingViewWidgets,
     pub session_files: SessionFilesWidgets,
+    pub port_logging: PortLoggingWidgets,
 }
 
 impl PenumbraApp {
@@ -266,7 +268,9 @@ impl Component for PenumbraApp {
 
         let waiting_view = WaitingViewWidgets::new(&sender);
         let session_files = SessionFilesWidgets::new(&root, &sender);
+        let port_logging = PortLoggingWidgets::new(&sender);
         waiting_view.groups_box.append(&session_files.group);
+        waiting_view.groups_box.append(&port_logging.group);
         content_stack.add_named(&waiting_view.root, Some("connection"));
 
         let content_root = gtk4::Box::builder()
@@ -322,6 +326,7 @@ impl Component for PenumbraApp {
             sidebar_nav,
             waiting_view,
             session_files,
+            port_logging,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -539,5 +544,6 @@ impl Component for PenumbraApp {
         let session_locked =
             self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting);
         self.session_files.update(&self.session, session_locked);
+        self.port_logging.update(&self.session, session_locked);
     }
 }
