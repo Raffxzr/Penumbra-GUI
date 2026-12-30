@@ -1,6 +1,13 @@
-<img src="./docs/content/assets/banner.svg" alt="Penumbra banner">
+<p align="center">
+  <img src="./assets/banner.png" alt="Penumbra-GUI banner" width="100%">
+</p>
 
 ---
+
+**Penumbra-GUI** is a native Linux desktop GUI built with **Rust**, **Relm4**, **GTK4**, and **Libadwaita**, powered by **[Penumbra](https://github.com/shomykohai/penumbra)** by [@shomykohai](https://github.com/shomykohai).
+
+> [!NOTE]
+> This repository is built upon the full upstream source and git history of **[shomykohai/penumbra](https://github.com/shomykohai/penumbra)** under the **GNU AGPL-3.0-or-later** license. All core MediaTek flashing, CLI, and TUI work belongs to the upstream Penumbra authors and contributors.
 
 Penumbra is a Rust crate and tool for interacting with Mediatek devices.<br>
 It provides flashing and readback capabilities, as well as bootloader unlocking and relocking on vulnerable devices.<br>
@@ -96,6 +103,7 @@ Other learning resources I suggest are the following
 
 ## Credits
 
+* **[shomykohai/penumbra](https://github.com/shomykohai/penumbra)** - Upstream Penumbra core library, CLI, and TUI.
 * [ChimeraTool team](https://chimeratool.com/) - heapb8 was originally reverse-engineered from ChimeraTool.
 
 ## License
