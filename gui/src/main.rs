@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+mod app;
 mod config;
 mod logger;
 mod models;
@@ -9,9 +10,11 @@ mod worker;
 use std::fs;
 use std::path::PathBuf;
 
-use adw::prelude::*;
-use gtk4::{gdk, glib};
-use relm4::prelude::*;
+use gtk4::gdk;
+use gtk4::glib;
+use relm4::RelmApp;
+
+use crate::app::PenumbraApp;
 
 pub const APP_ID: &str = "my.itssho.PenumbraGui";
 pub const APP_ICON_NAME: &str = "penumbra-gui";
@@ -65,49 +68,7 @@ fn ensure_runtime_icon_theme() -> Option<PathBuf> {
     Some(root)
 }
 
-struct BootstrapApp;
-
-#[relm4::component]
-impl SimpleComponent for BootstrapApp {
-    type Init = ();
-    type Input = ();
-    type Output = ();
-
-    view! {
-        adw::ApplicationWindow {
-            set_title: Some("Penumbra"),
-            set_default_width: 1100,
-            set_default_height: 720,
-
-            adw::ToolbarView {
-                add_top_bar = &adw::HeaderBar {},
-
-                #[wrap(Some)]
-                set_content = &adw::StatusPage {
-                    set_paintable: logo_texture().as_ref(),
-                    set_title: "Penumbra",
-                    set_description: Some("MediaTek BROM, Preloader, and Download Agent workstation."),
-                },
-            }
-        }
-    }
-
-    fn init(
-        _init: Self::Init,
-        root: Self::Root,
-        _sender: ComponentSender<Self>,
-    ) -> ComponentParts<Self> {
-        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
-        load_stylesheet();
-        register_app_icon();
-
-        let model = Self;
-        let widgets = view_output!();
-        ComponentParts { model, widgets }
-    }
-}
-
 fn main() {
     let app = RelmApp::new(APP_ID);
-    app.run::<BootstrapApp>(());
+    app.run::<PenumbraApp>(());
 }
