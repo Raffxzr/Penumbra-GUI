@@ -31,6 +31,7 @@ use crate::models::{
 };
 use crate::ui::port_logging::PortLoggingWidgets;
 use crate::ui::preferences_dialog::present_preferences_dialog;
+use crate::ui::secondary_views::{SecondaryViews, route_stack_name};
 use crate::ui::session_files::{SessionFileSlot, SessionFilesWidgets};
 use crate::ui::sidebar_nav::SidebarNavWidgets;
 use crate::ui::sidebar_status::SidebarStatusWidgets;
@@ -113,6 +114,7 @@ pub struct PenumbraApp {
     pub waiting_view: WaitingViewWidgets,
     pub session_files: SessionFilesWidgets,
     pub port_logging: PortLoggingWidgets,
+    pub secondary_views: SecondaryViews,
 }
 
 impl PenumbraApp {
@@ -272,7 +274,10 @@ impl Component for PenumbraApp {
         let port_logging = PortLoggingWidgets::new(&sender);
         waiting_view.groups_box.append(&session_files.group);
         waiting_view.groups_box.append(&port_logging.group);
-        content_stack.add_named(&waiting_view.root, Some("connection"));
+        content_stack.add_named(&waiting_view.root, Some(route_stack_name(WorkspaceRoute::Connection)));
+
+        let secondary_views = SecondaryViews::new();
+        secondary_views.register_in_stack(&content_stack);
 
         let content_root = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
@@ -351,6 +356,7 @@ impl Component for PenumbraApp {
             waiting_view,
             session_files,
             port_logging,
+            secondary_views,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -367,6 +373,7 @@ impl Component for PenumbraApp {
                 }
                 self.route = route;
                 self.content_title.set_title(route.title());
+                self.content_stack.set_visible_child_name(route_stack_name(route));
             }
             AppMsg::ToggleLogs(open) => {
                 self.logs_open = open;
@@ -557,6 +564,8 @@ impl Component for PenumbraApp {
                     self.partitions.clear();
                     self.route = WorkspaceRoute::Connection;
                     self.content_title.set_title(self.route.title());
+                    self.content_stack
+                        .set_visible_child_name(route_stack_name(self.route));
                 }
             },
             AppMsg::LogReceived(entry) => {
@@ -593,5 +602,6 @@ impl Component for PenumbraApp {
             self.busy || matches!(self.connection_state, DeviceConnectionState::Connecting);
         self.session_files.update(&self.session, session_locked);
         self.port_logging.update(&self.session, session_locked);
+        self.secondary_views.device_info.update(self.devinfo.as_ref());
     }
 }

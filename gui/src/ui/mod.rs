@@ -2,6 +2,7 @@
 
 pub mod port_logging;
 pub mod preferences_dialog;
+pub mod secondary_views;
 pub mod session_files;
 pub mod sidebar_nav;
 pub mod sidebar_status;
