@@ -17,6 +17,15 @@ use penumbra::{Device, DeviceBuilder, Partition};
 use crate::logger::{DA_LOG_FILE, build_usb_da_logger};
 use crate::models::{DevInfoView, DeviceConnectionState, PartitionRow};
 use crate::worker::bootloader::{handle_refresh_storage_info, handle_set_bootloader_lock};
+use crate::worker::low_level::{
+    handle_boot_preloader,
+    handle_crash_to_brom,
+    handle_patch_da_file,
+    handle_read_device_keys,
+    handle_read_efuses,
+    handle_write_efuses,
+    handle_xflash_rsc,
+};
 use crate::worker::memory::{
     handle_peek_memory,
     handle_peek_register32,
@@ -86,9 +95,36 @@ fn worker_main_loop(
     cancel_flag: Arc<AtomicBool>,
 ) {
     while let Ok(cmd) = cmd_rx.recv() {
-        if let WorkerInput::Connect(req) = cmd {
-            cancel_flag.store(false, Ordering::SeqCst);
-            run_device_session(req, &cmd_rx, &out_tx, &cancel_flag);
+        match cmd {
+            WorkerInput::Connect(req) => {
+                cancel_flag.store(false, Ordering::SeqCst);
+                run_device_session(req, &cmd_rx, &out_tx, &cancel_flag);
+            }
+            WorkerInput::PatchDaFile {
+                input_path,
+                output_path,
+            } => {
+                handle_patch_da_file(&input_path, &output_path, &out_tx);
+            }
+            WorkerInput::CrashToBrom {
+                backend,
+                vid,
+                pid,
+                exploit,
+            } => {
+                handle_crash_to_brom(backend, vid, pid, exploit, &out_tx);
+            }
+            WorkerInput::BootPreloader {
+                backend,
+                vid,
+                pid,
+                file,
+                jump_address,
+                raw,
+            } => {
+                handle_boot_preloader(backend, vid, pid, &file, jump_address, raw, &out_tx);
+            }
+            _ => {}
         }
     }
 }
@@ -468,6 +504,39 @@ fn run_device_session(
                     out_tx,
                     cancel_flag,
                 );
+            }
+            WorkerInput::ReadDeviceKeys => {
+                handle_read_device_keys(&mut dev, out_tx);
+            }
+            WorkerInput::ReadEfuses { output_file } => {
+                handle_read_efuses(&mut dev, &output_file, out_tx);
+            }
+            WorkerInput::WriteEfuses { input_file } => {
+                handle_write_efuses(&mut dev, &input_file, out_tx);
+            }
+            WorkerInput::XFlashRsc {
+                partition,
+                input_file,
+            } => {
+                handle_xflash_rsc(&mut dev, &partition, &input_file, out_tx, cancel_flag);
+            }
+            WorkerInput::PatchDaFile {
+                input_path,
+                output_path,
+            } => {
+                handle_patch_da_file(&input_path, &output_path, out_tx);
+            }
+            WorkerInput::CrashToBrom { .. } => {
+                let _ = out_tx.send(WorkerOutput::Error(
+                    "Device is currently in DA mode. Disconnect and boot into Preloader mode to run Crash to BROM."
+                        .to_string(),
+                ));
+            }
+            WorkerInput::BootPreloader { .. } => {
+                let _ = out_tx.send(WorkerOutput::Error(
+                    "Device is currently in DA mode. Disconnect and boot into BROM mode to run Boot Preloader."
+                        .to_string(),
+                ));
             }
             WorkerInput::Reboot(mode) => {
                 log::info!("Sending reboot command ({mode:?})...");
