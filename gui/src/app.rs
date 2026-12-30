@@ -30,6 +30,7 @@ use crate::models::{
     WorkspaceRoute,
 };
 use crate::ui::devinfo_header::DevInfoHeaderWidgets;
+use crate::ui::partition_toolbar::PartitionToolbarWidgets;
 use crate::ui::port_logging::PortLoggingWidgets;
 use crate::ui::preferences_dialog::present_preferences_dialog;
 use crate::ui::secondary_views::{SecondaryViews, route_stack_name};
@@ -75,11 +76,21 @@ pub enum AppMsg {
         selected: bool,
     },
     SelectAllFiltered(bool),
+    RequestReadSelected,
+    RequestWriteSelected,
+    RequestEraseSelected,
     RequestReadPartitions(Vec<String>),
     RequestWritePartitions(Vec<String>),
     RequestErasePartitions(Vec<String>),
     RequestDumpAll,
     RequestWriteAll,
+    DispatchReadPartitions {
+        names: Vec<String>,
+        output_dir: PathBuf,
+    },
+    DispatchDumpAll {
+        output_dir: PathBuf,
+    },
     SetLogFilter(LogFilter),
     ClearLogs,
     CopyLogs,
@@ -118,6 +129,7 @@ pub struct PenumbraApp {
     pub secondary_views: SecondaryViews,
     pub partitions_page: gtk4::Box,
     pub devinfo_header: DevInfoHeaderWidgets,
+    pub partition_toolbar: PartitionToolbarWidgets,
 }
 
 impl PenumbraApp {
@@ -125,6 +137,14 @@ impl PenumbraApp {
         let toast = adw::Toast::new(message);
         toast.set_timeout(4);
         self.toast_overlay.add_toast(toast);
+    }
+
+    pub fn selected_partition_names(&self) -> Vec<String> {
+        self.partitions
+            .iter()
+            .filter(|row| row.selected)
+            .map(|row| row.name.clone())
+            .collect()
     }
 
     fn poll_channels(
@@ -290,7 +310,9 @@ impl Component for PenumbraApp {
             .vexpand(true)
             .build();
         let devinfo_header = DevInfoHeaderWidgets::new();
+        let partition_toolbar = PartitionToolbarWidgets::new(&sender);
         partitions_page.append(&devinfo_header.container);
+        partitions_page.append(&partition_toolbar.container);
         content_stack.add_named(
             &partitions_page,
             Some(route_stack_name(WorkspaceRoute::Partitions)),
@@ -379,6 +401,7 @@ impl Component for PenumbraApp {
             secondary_views,
             partitions_page,
             devinfo_header,
+            partition_toolbar,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -533,6 +556,68 @@ impl Component for PenumbraApp {
                     self.worker.send(WorkerInput::RefreshPartitions);
                 }
             }
+            AppMsg::RequestReadSelected => {
+                let names = self.selected_partition_names();
+                if !names.is_empty() {
+                    sender.input(AppMsg::RequestReadPartitions(names));
+                }
+            }
+            AppMsg::RequestWriteSelected => {
+                let names = self.selected_partition_names();
+                if !names.is_empty() {
+                    sender.input(AppMsg::RequestWritePartitions(names));
+                }
+            }
+            AppMsg::RequestEraseSelected => {
+                let names = self.selected_partition_names();
+                if !names.is_empty() {
+                    sender.input(AppMsg::RequestErasePartitions(names));
+                }
+            }
+            AppMsg::RequestReadPartitions(names) => {
+                if self.busy || !self.connection_state.is_connected() || names.is_empty() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Select Output Directory for Partition Dump")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.select_folder(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(folder) = res
+                        && let Some(output_dir) = folder.path()
+                    {
+                        sender.input(AppMsg::DispatchReadPartitions { names, output_dir });
+                    }
+                });
+            }
+            AppMsg::DispatchReadPartitions { names, output_dir } => {
+                self.worker.send(WorkerInput::ReadPartitions {
+                    partition_names: names,
+                    output_dir,
+                });
+            }
+            AppMsg::RequestDumpAll => {
+                if self.busy || !self.connection_state.is_connected() {
+                    return;
+                }
+                let dialog = gtk4::FileDialog::builder()
+                    .title("Select Output Directory for Full Dump (excluding userdata)")
+                    .modal(true)
+                    .build();
+                let sender = sender.clone();
+                dialog.select_folder(Some(root), gtk4::gio::Cancellable::NONE, move |res| {
+                    if let Ok(folder) = res
+                        && let Some(output_dir) = folder.path()
+                    {
+                        sender.input(AppMsg::DispatchDumpAll { output_dir });
+                    }
+                });
+            }
+            AppMsg::DispatchDumpAll { output_dir } => {
+                self.worker
+                    .send(WorkerInput::DumpAllPartitions { output_dir });
+            }
             AppMsg::CancelOperation => {
                 self.worker.cancel();
             }
@@ -627,6 +712,13 @@ impl Component for PenumbraApp {
         self.session_files.update(&self.session, session_locked);
         self.port_logging.update(&self.session, session_locked);
         self.devinfo_header.update(self.devinfo.as_ref());
+        let selected_count = self.partitions.iter().filter(|row| row.selected).count();
+        self.partition_toolbar.update(
+            selected_count,
+            self.partitions.len(),
+            self.connection_state.is_connected(),
+            self.busy,
+        );
         self.secondary_views.device_info.update(self.devinfo.as_ref());
     }
 }
