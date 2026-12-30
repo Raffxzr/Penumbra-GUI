@@ -18,9 +18,9 @@ use crate::worker::protocol::{PartitionWritePlan, WorkerOutput};
 
 const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(80);
 
-struct CancellableReader<R> {
-    inner: R,
-    cancel_flag: Arc<AtomicBool>,
+pub(crate) struct CancellableReader<R> {
+    pub(crate) inner: R,
+    pub(crate) cancel_flag: Arc<AtomicBool>,
 }
 
 impl<R: Read> Read for CancellableReader<R> {
@@ -32,9 +32,9 @@ impl<R: Read> Read for CancellableReader<R> {
     }
 }
 
-struct CancellableWriter<W> {
-    inner: W,
-    cancel_flag: Arc<AtomicBool>,
+pub(crate) struct CancellableWriter<W> {
+    pub(crate) inner: W,
+    pub(crate) cancel_flag: Arc<AtomicBool>,
 }
 
 impl<W: Write> Write for CancellableWriter<W> {
@@ -50,7 +50,7 @@ impl<W: Write> Write for CancellableWriter<W> {
     }
 }
 
-struct TransferTracker {
+pub(crate) struct TransferTracker {
     progress: TransferProgress,
     started_at: Instant,
     last_emit: Instant,
@@ -58,7 +58,7 @@ struct TransferTracker {
 }
 
 impl TransferTracker {
-    fn start(
+    pub(crate) fn start(
         operation_title: impl Into<String>,
         detail_path: impl Into<String>,
         queue: Vec<QueueItem>,
@@ -88,7 +88,7 @@ impl TransferTracker {
         }
     }
 
-    fn activate_item(&mut self, idx: usize, detail_path: String) {
+    pub(crate) fn activate_item(&mut self, idx: usize, detail_path: String) {
         self.progress.current_index = idx;
         self.progress.detail_path = detail_path;
         if let Some(item) = self.progress.queue.get_mut(idx) {
@@ -97,7 +97,7 @@ impl TransferTracker {
         self.emit(true);
     }
 
-    fn update_item(&mut self, idx: usize, completed_before: u64, item_written: u64) {
+    pub(crate) fn update_item(&mut self, idx: usize, completed_before: u64, item_written: u64) {
         if let Some(item) = self.progress.queue.get_mut(idx) {
             item.written = item_written.min(item.size);
         }
@@ -105,7 +105,7 @@ impl TransferTracker {
         self.emit(false);
     }
 
-    fn mark_done(&mut self, idx: usize, completed_total: u64) {
+    pub(crate) fn mark_done(&mut self, idx: usize, completed_total: u64) {
         if let Some(item) = self.progress.queue.get_mut(idx) {
             item.written = item.size;
             item.status = QueueItemStatus::Done;
@@ -114,7 +114,7 @@ impl TransferTracker {
         self.emit(true);
     }
 
-    fn mark_cancelled(&mut self, from_idx: usize) {
+    pub(crate) fn mark_cancelled(&mut self, from_idx: usize) {
         self.progress.cancelling = true;
         for item in self.progress.queue.iter_mut().skip(from_idx) {
             item.status = QueueItemStatus::Cancelled;
@@ -122,7 +122,7 @@ impl TransferTracker {
         self.emit(true);
     }
 
-    fn mark_failed(&mut self, idx: usize, err: &str) {
+    pub(crate) fn mark_failed(&mut self, idx: usize, err: &str) {
         if let Some(item) = self.progress.queue.get_mut(idx) {
             item.status = QueueItemStatus::Failed(err.to_string());
         }
@@ -162,7 +162,11 @@ fn image_transfer_size(path: &Path, partition: &Partition) -> io::Result<u64> {
     Ok(size.min(partition.size))
 }
 
-fn reload_partitions(dev: &mut Device<'_, PortType>, partitions: &mut Vec<Partition>, out_tx: &Sender<WorkerOutput>) {
+pub(crate) fn reload_partitions(
+    dev: &mut Device<'_, PortType>,
+    partitions: &mut Vec<Partition>,
+    out_tx: &Sender<WorkerOutput>,
+) {
     dev.devinfo().set_partitions(vec![]);
     *partitions = dev.partitions();
     let rows = partitions
