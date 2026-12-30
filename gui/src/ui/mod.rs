@@ -8,6 +8,7 @@ pub mod partition_table;
 pub mod partition_toolbar;
 pub mod port_logging;
 pub mod preferences_dialog;
+pub mod rpmb_view;
 pub mod scatter_view;
 pub mod secondary_views;
 pub mod session_files;

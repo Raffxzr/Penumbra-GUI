@@ -25,6 +25,7 @@ use crate::models::{
     LogFilter,
     PartitionRow,
     PortBackendOption,
+    RpmbRegionOption,
     ScatterDocument,
     SessionConfig,
     TransferProgress,
@@ -136,6 +137,44 @@ pub enum AppMsg {
     SetAllScatterSelected(bool),
     RequestFlashScatter,
     DispatchFlashScatter(Vec<ScatterFlashItem>),
+    RequestReadRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+    },
+    DispatchReadRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+        output_file: PathBuf,
+    },
+    RequestWriteRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+    },
+    ConfirmWriteRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+        input_file: PathBuf,
+    },
+    DispatchWriteRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+        input_file: PathBuf,
+    },
+    RequestEraseRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+    },
+    DispatchEraseRpmb {
+        region: RpmbRegionOption,
+        start_sector: u32,
+        num_sectors: Option<u32>,
+    },
     SetLogFilter(LogFilter),
     ClearLogs,
     CopyLogs,
@@ -1114,6 +1153,13 @@ impl Component for PenumbraApp {
             AppMsg::DispatchFlashScatter(items) => {
                 self.worker.send(WorkerInput::FlashScatterItems { items });
             }
+            AppMsg::RequestReadRpmb { .. }
+            | AppMsg::DispatchReadRpmb { .. }
+            | AppMsg::RequestWriteRpmb { .. }
+            | AppMsg::ConfirmWriteRpmb { .. }
+            | AppMsg::DispatchWriteRpmb { .. }
+            | AppMsg::RequestEraseRpmb { .. }
+            | AppMsg::DispatchEraseRpmb { .. } => {}
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
