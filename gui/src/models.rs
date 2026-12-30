@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use human_bytes::human_bytes;
 use penumbra::da::DaLogLevel;
-use penumbra::hacc::LockState;
+use penumbra::hacc::{BootPartition, LockState};
 use penumbra::port::{ConnectionType, PortBackend};
 use penumbra::storage::UfsInfo;
 use penumbra::{DevInfoData, Partition, RPMB_FRAME_DATA_SZ, RpmbRegion, SoC, Storage, StorageKind};
@@ -760,6 +760,181 @@ impl BootloaderAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StorageSectionOption {
+    #[default]
+    User,
+    Boot1,
+    Boot2,
+}
+
+impl StorageSectionOption {
+    pub const ALL: [Self; 3] = [Self::User, Self::Boot1, Self::Boot2];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::User => "User Area (EMMC_USER / UFS_LU2)",
+            Self::Boot1 => "Boot 1 / Preloader A (BOOT1 / LU0)",
+            Self::Boot2 => "Boot 2 / Preloader B (BOOT2 / LU1)",
+        }
+    }
+
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::User => "USER",
+            Self::Boot1 => "BOOT1 / LU0",
+            Self::Boot2 => "BOOT2 / LU1",
+        }
+    }
+
+    pub const fn from_index(index: u32) -> Self {
+        match index {
+            1 => Self::Boot1,
+            2 => Self::Boot2,
+            _ => Self::User,
+        }
+    }
+
+    pub const fn to_index(self) -> u32 {
+        match self {
+            Self::User => 0,
+            Self::Boot1 => 1,
+            Self::Boot2 => 2,
+        }
+    }
+
+    pub fn resolve_partition_kind(self, storage: &StorageKind) -> penumbra::PartitionKind {
+        match self {
+            Self::User => storage.get_user_part(),
+            Self::Boot1 => storage.get_pl_part1(),
+            Self::Boot2 => storage.get_pl_part2(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootSlotOption {
+    A,
+    B,
+}
+
+impl BootSlotOption {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::A => "Slot A",
+            Self::B => "Slot B",
+        }
+    }
+
+    pub const fn to_boot_partition(self) -> BootPartition {
+        match self {
+            Self::A => BootPartition::A,
+            Self::B => BootPartition::B,
+        }
+    }
+
+    pub const fn from_boot_partition(part: BootPartition) -> Self {
+        match part {
+            BootPartition::A => Self::A,
+            BootPartition::B => Self::B,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceKeysReport {
+    pub sec_fuse: u32,
+    pub soc_id_hex: String,
+    pub hrid_hex: String,
+    pub meid_hex: String,
+    pub pubk_hex: String,
+    pub rpmb_key_hex: String,
+    pub fde_key_hex: String,
+    pub tee_key_hex: String,
+    pub rot_key_hex: String,
+}
+
+impl DeviceKeysReport {
+    pub fn format_report(&self) -> String {
+        [
+            format!("SEC Fuse   : 0x{:08X}", self.sec_fuse),
+            format!("SOC ID     : {}", self.soc_id_hex),
+            format!("HRID       : {}", self.hrid_hex),
+            format!("MEID       : {}", self.meid_hex),
+            format!("Public Key : {}", self.pubk_hex),
+            format!("RPMB Key   : {}", self.rpmb_key_hex),
+            format!("FDE Key    : {}", self.fde_key_hex),
+            format!("TEE Key    : {}", self.tee_key_hex),
+            format!("ROT Key    : {}", self.rot_key_hex),
+        ]
+        .join("\n")
+    }
+}
+
+pub fn format_hex_dump(base_address: u64, data: &[u8], max_bytes: usize) -> String {
+    if data.is_empty() {
+        return "(0 bytes)".to_string();
+    }
+
+    let shown = data.len().min(max_bytes);
+    let mut lines = Vec::new();
+    for (row_idx, chunk) in data[..shown].chunks(16).enumerate() {
+        let addr = base_address.wrapping_add((row_idx * 16) as u64);
+        let mut hex_part = String::with_capacity(48);
+        let mut ascii_part = String::with_capacity(16);
+        for i in 0..16 {
+            if i == 8 {
+                hex_part.push(' ');
+            }
+            if let Some(&b) = chunk.get(i) {
+                hex_part.push_str(&format!("{b:02X} "));
+                let ch = if (0x20..=0x7E).contains(&b) {
+                    b as char
+                } else {
+                    '.'
+                };
+                ascii_part.push(ch);
+            } else {
+                hex_part.push_str("   ");
+            }
+        }
+        lines.push(format!("0x{addr:08X}  {hex_part} |{ascii_part}|"));
+    }
+
+    if data.len() > shown {
+        lines.push(format!(
+            "... truncated: showing {shown} of {} bytes",
+            data.len()
+        ));
+    }
+
+    lines.join("\n")
+}
+
+pub fn format_pgpt_dump(partitions: &[PartitionRow]) -> String {
+    if partitions.is_empty() {
+        return "Partition table is empty.".to_string();
+    }
+
+    let mut lines = Vec::with_capacity(partitions.len() + 2);
+    lines.push(format!(
+        "{:<24} {:<18} {:<18} {:<12} {}",
+        "PARTITION", "START OFFSET", "SIZE (HEX)", "HUMAN", "SECTION"
+    ));
+    lines.push("-".repeat(86));
+    for row in partitions {
+        lines.push(format!(
+            "{:<24} 0x{:016X} 0x{:016X} {:<12} {}",
+            row.name,
+            row.address,
+            row.size,
+            row.size_human(),
+            row.section
+        ));
+    }
+    lines.join("\n")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WorkspaceRoute {
     #[default]
     Connection,
@@ -785,7 +960,7 @@ impl WorkspaceRoute {
     }
 
     pub const fn requires_device(self) -> bool {
-        !matches!(self, Self::Connection)
+        !matches!(self, Self::Connection | Self::Advanced)
     }
 }
 
