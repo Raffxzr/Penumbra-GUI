@@ -7,8 +7,10 @@ use std::path::PathBuf;
 
 use human_bytes::human_bytes;
 use penumbra::da::DaLogLevel;
+use penumbra::hacc::LockState;
 use penumbra::port::{ConnectionType, PortBackend};
-use penumbra::{DevInfoData, Partition, SoC, Storage, StorageKind};
+use penumbra::storage::UfsInfo;
+use penumbra::{DevInfoData, Partition, RPMB_FRAME_DATA_SZ, RpmbRegion, SoC, Storage, StorageKind};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -207,10 +209,31 @@ pub struct StorageView {
     pub pl2_size: u64,
     pub user_size: u64,
     pub rpmb_size: u64,
+    pub cid_hex: String,
+    pub gp_sizes: Option<[u64; 4]>,
 }
 
 impl StorageView {
     pub fn from_storage(storage: &StorageKind) -> Self {
+        let (cid_hex, gp_sizes) = match storage {
+            StorageKind::Emmc(emmc) => (
+                hex::encode_upper(emmc.info.cid),
+                Some([
+                    emmc.info.gp1_size,
+                    emmc.info.gp2_size,
+                    emmc.info.gp3_size,
+                    emmc.info.gp4_size,
+                ]),
+            ),
+            StorageKind::Ufs(ufs) => {
+                let cid = match &ufs.info {
+                    UfsInfo::V1(v1) => hex::encode_upper(v1.cid),
+                    UfsInfo::V2(v2) => hex::encode_upper(v2.cid),
+                };
+                (cid, None)
+            }
+        };
+
         Self {
             kind_name: storage.as_str().to_string(),
             block_size: storage.block_size(),
@@ -219,6 +242,8 @@ impl StorageView {
             pl2_size: storage.get_pl2_size(),
             user_size: storage.get_user_size(),
             rpmb_size: storage.get_rpmb_size(),
+            cid_hex,
+            gp_sizes,
         }
     }
 
@@ -228,6 +253,10 @@ impl StorageView {
         } else {
             format!("{} ({})", self.kind_name, human_bytes(self.total_size as f64))
         }
+    }
+
+    pub fn rpmb_max_sectors(&self) -> u32 {
+        (self.rpmb_size / RPMB_FRAME_DATA_SZ as u64) as u32
     }
 }
 
@@ -278,6 +307,74 @@ impl DevInfoView {
 
     pub fn meid_short(&self) -> String {
         shorten_hex(&self.meid_hex, 8, 6)
+    }
+
+    pub fn format_full_report(
+        &self,
+        connection: DeviceConnectionState,
+        port_name: Option<&str>,
+        partition_count: usize,
+    ) -> String {
+        let on_off = |b: bool| if b { "ON" } else { "OFF" };
+        let mut lines = vec![
+            format!("Connection Mode: {}", connection.pill_label()),
+            format!("USB Port: {}", port_name.unwrap_or("Unknown")),
+            format!("Partition Count: {partition_count}"),
+            format!("Chipset: {}", self.chipset_name),
+            format!(
+                "HW Code / Subcode: 0x{:04X} / 0x{:04X}",
+                self.hw_code, self.hw_subcode
+            ),
+            format!(
+                "HW / SW Version: HW 0x{:04X} | SW 0x{:04X}",
+                self.hw_ver, self.sw_ver
+            ),
+            format!("SOC ID: {}", self.soc_id_hex),
+            format!("MEID: {}", self.meid_hex),
+            format!(
+                "Security Config: SBC={} SLA={} DAA={}",
+                on_off(self.sbc),
+                on_off(self.sla),
+                on_off(self.daa)
+            ),
+        ];
+
+        if let Some(ref storage) = self.storage {
+            lines.push(format!(
+                "Storage Type: {} (block size {} bytes)",
+                storage.kind_name, storage.block_size
+            ));
+            lines.push(format!(
+                "Total Capacity: {} ({} bytes)",
+                human_bytes(storage.total_size as f64),
+                storage.total_size
+            ));
+            lines.push(format!(
+                "Boot 1: {} | Boot 2: {} | User: {} | RPMB: {}",
+                human_bytes(storage.pl1_size as f64),
+                human_bytes(storage.pl2_size as f64),
+                human_bytes(storage.user_size as f64),
+                human_bytes(storage.rpmb_size as f64),
+            ));
+            if let Some([gp1, gp2, gp3, gp4]) = storage.gp_sizes
+                && (gp1 | gp2 | gp3 | gp4) > 0
+            {
+                lines.push(format!(
+                    "eMMC GP1..GP4: {} | {} | {} | {}",
+                    human_bytes(gp1 as f64),
+                    human_bytes(gp2 as f64),
+                    human_bytes(gp3 as f64),
+                    human_bytes(gp4 as f64),
+                ));
+            }
+            if !storage.cid_hex.is_empty() && !storage.cid_hex.chars().all(|c| c == '0') {
+                lines.push(format!("Storage CID: {}", storage.cid_hex));
+            }
+        } else {
+            lines.push("Storage Info: Unavailable".to_string());
+        }
+
+        lines.join("\n")
     }
 }
 
@@ -480,6 +577,186 @@ pub fn parse_optional_hex_u16(raw: &str) -> Result<Option<u16>, String> {
     u16::from_str_radix(hex_part, 16)
         .map(Some)
         .map_err(|_| format!("Invalid 16-bit hex value: '{trimmed}'"))
+}
+
+pub fn parse_u32_decimal(raw: &str, field_name: &str) -> Result<u32, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    trimmed
+        .parse::<u32>()
+        .map_err(|_| format!("Invalid {field_name}: '{trimmed}' (expected non-negative integer)"))
+}
+
+pub fn parse_optional_u32_decimal(raw: &str, field_name: &str) -> Result<Option<u32>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let val = trimmed
+        .parse::<u32>()
+        .map_err(|_| format!("Invalid {field_name}: '{trimmed}' (expected positive integer)"))?;
+    if val == 0 {
+        return Err(format!("{field_name} must be greater than 0."));
+    }
+    Ok(Some(val))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScatterEntry {
+    pub partition_name: String,
+    pub file_name: Option<String>,
+    pub resolved_path: Option<PathBuf>,
+    pub file_exists: bool,
+    pub file_size: u64,
+    pub address: u64,
+    pub partition_size: u64,
+    pub section: String,
+    pub operation: String,
+    pub is_download: bool,
+    pub selected: bool,
+}
+
+impl ScatterEntry {
+    pub fn is_flashable(&self) -> bool {
+        self.file_exists && self.resolved_path.is_some()
+    }
+
+    pub fn address_hex(&self) -> String {
+        format!("0x{:012X}", self.address)
+    }
+
+    pub fn effective_size(&self) -> u64 {
+        if self.file_size > 0 {
+            self.file_size
+        } else {
+            self.partition_size
+        }
+    }
+
+    pub fn size_human(&self) -> String {
+        human_bytes(self.effective_size() as f64)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScatterDocument {
+    pub scatter_path: PathBuf,
+    pub format_label: &'static str,
+    pub entries: Vec<ScatterEntry>,
+}
+
+impl ScatterDocument {
+    pub fn total_count(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn flashable_count(&self) -> usize {
+        self.entries.iter().filter(|e| e.is_flashable()).count()
+    }
+
+    pub fn missing_download_count(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|e| e.is_download && !e.file_exists)
+            .count()
+    }
+
+    pub fn selected_count(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|e| e.selected && e.is_flashable())
+            .count()
+    }
+
+    pub fn selected_total_bytes(&self) -> u64 {
+        self.entries
+            .iter()
+            .filter(|e| e.selected && e.is_flashable())
+            .map(ScatterEntry::effective_size)
+            .sum()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RpmbRegionOption {
+    #[default]
+    R0,
+    R1,
+    R2,
+    R3,
+}
+
+impl RpmbRegionOption {
+    pub const ALL: [Self; 4] = [Self::R0, Self::R1, Self::R2, Self::R3];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::R0 => "Region 0 (Default / eMMC)",
+            Self::R1 => "Region 1 (UFS)",
+            Self::R2 => "Region 2 (UFS)",
+            Self::R3 => "Region 3 (UFS)",
+        }
+    }
+
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::R0 => "R0",
+            Self::R1 => "R1",
+            Self::R2 => "R2",
+            Self::R3 => "R3",
+        }
+    }
+
+    pub const fn from_index(index: u32) -> Self {
+        match index {
+            1 => Self::R1,
+            2 => Self::R2,
+            3 => Self::R3,
+            _ => Self::R0,
+        }
+    }
+
+    pub const fn to_index(self) -> u32 {
+        match self {
+            Self::R0 => 0,
+            Self::R1 => 1,
+            Self::R2 => 2,
+            Self::R3 => 3,
+        }
+    }
+
+    pub const fn to_penumbra(self) -> RpmbRegion {
+        match self {
+            Self::R0 => RpmbRegion::R0,
+            Self::R1 => RpmbRegion::R1,
+            Self::R2 => RpmbRegion::R2,
+            Self::R3 => RpmbRegion::R3,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootloaderAction {
+    Unlock,
+    Lock,
+}
+
+impl BootloaderAction {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Unlock => "Unlock Bootloader",
+            Self::Lock => "Lock Bootloader",
+        }
+    }
+
+    pub const fn to_lock_state(self) -> LockState {
+        match self {
+            Self::Unlock => LockState::Unlock,
+            Self::Lock => LockState::Lock,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
