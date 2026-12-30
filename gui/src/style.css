@@ -267,3 +267,97 @@ checkbutton:focus-visible {
     font-size: 11px;
     font-weight: 700;
 }
+
+/* Optional macOS traffic light window controls; active only when user selects MacOS style. */
+.window-controls-macos windowcontrols {
+    border-spacing: 6px;
+    margin: 0 4px;
+}
+
+.window-controls-macos windowcontrols > button {
+    min-width: 16px;
+    min-height: 16px;
+    padding: 4px 1px;
+    margin: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.window-controls-macos windowcontrols > button > image {
+    -gtk-icon-size: 9px;
+    min-width: 9px;
+    min-height: 9px;
+    padding: 3px;
+    border-radius: 9999px;
+    color: transparent;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.window-controls-macos windowcontrols > button.close > image,
+.window-controls-macos windowcontrols > button.close:hover > image {
+    background-color: #ff5f56;
+}
+
+.window-controls-macos windowcontrols > button.minimize > image,
+.window-controls-macos windowcontrols > button.minimize:hover > image {
+    background-color: #ffbd2e;
+}
+
+.window-controls-macos windowcontrols > button.maximize > image,
+.window-controls-macos windowcontrols > button.maximize:hover > image {
+    background-color: #27c93f;
+}
+
+.window-controls-macos windowcontrols:hover > button.close > image,
+.window-controls-macos windowcontrols > button.close:focus-visible > image {
+    color: #4d0000;
+}
+
+.window-controls-macos windowcontrols:hover > button.minimize > image,
+.window-controls-macos windowcontrols > button.minimize:focus-visible > image {
+    color: #5c3b00;
+}
+
+.window-controls-macos windowcontrols:hover > button.maximize > image,
+.window-controls-macos windowcontrols > button.maximize:focus-visible > image {
+    color: #004d00;
+}
+
+.window-controls-macos windowcontrols > button.close:active > image {
+    background-color: #e0443e;
+    color: #4d0000;
+}
+
+.window-controls-macos windowcontrols > button.minimize:active > image {
+    background-color: #dea123;
+    color: #5c3b00;
+}
+
+.window-controls-macos windowcontrols > button.maximize:active > image {
+    background-color: #1aab29;
+    color: #004d00;
+}
+
+.window-controls-macos:backdrop windowcontrols > button.close > image,
+.window-controls-macos:backdrop windowcontrols > button.minimize > image,
+.window-controls-macos:backdrop windowcontrols > button.maximize > image {
+    background-color: #52525a;
+    color: transparent;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.window-controls-macos:backdrop windowcontrols:hover > button.close > image {
+    background-color: #ff5f56;
+    color: #4d0000;
+}
+
+.window-controls-macos:backdrop windowcontrols:hover > button.minimize > image {
+    background-color: #ffbd2e;
+    color: #5c3b00;
+}
+
+.window-controls-macos:backdrop windowcontrols:hover > button.maximize > image {
+    background-color: #27c93f;
+    color: #004d00;
+}
