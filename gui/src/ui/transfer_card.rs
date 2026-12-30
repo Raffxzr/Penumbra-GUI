@@ -189,7 +189,7 @@ impl ActiveTransferCardWidgets {
                 .build();
 
             let offset = gtk4::Label::builder()
-                .label(&format!(
+                .label(format!(
                     "0x{:012X} ({})",
                     item.address,
                     human_bytes(item.size as f64)
@@ -225,7 +225,7 @@ impl ActiveTransferCardWidgets {
 
         if progress.queue.len() > 6 {
             let more = gtk4::Label::builder()
-                .label(&format!("+ {} more queued partition(s)", progress.queue.len() - 6))
+                .label(format!("+ {} more queued partition(s)", progress.queue.len() - 6))
                 .halign(gtk4::Align::Start)
                 .css_classes(["dim-meta", "mono-sm"])
                 .build();

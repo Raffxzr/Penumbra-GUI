@@ -272,14 +272,14 @@ impl PartitionTableWidgets {
         }
 
         let offset_label = gtk4::Label::builder()
-            .label(&part.address_hex())
+            .label(part.address_hex())
             .halign(gtk4::Align::Start)
             .width_request(140)
             .css_classes(["mono-sm", "dim-meta"])
             .build();
 
         let size_label = gtk4::Label::builder()
-            .label(&part.size_human())
+            .label(part.size_human())
             .halign(gtk4::Align::Start)
             .width_request(90)
             .css_classes(["mono-sm"])

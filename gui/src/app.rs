@@ -1046,7 +1046,6 @@ impl Component for PenumbraApp {
                     }
                 }
             }
-            _ => {}
         }
 
         self.sidebar_status.update(

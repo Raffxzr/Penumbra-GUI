@@ -44,7 +44,7 @@ pub fn present_destructive_dialog<F>(
         .build();
 
     let header = gtk4::Label::builder()
-        .label(&format!("TARGET PARTITIONS ({})", prompt.targets.len()))
+        .label(format!("TARGET PARTITIONS ({})", prompt.targets.len()))
         .halign(gtk4::Align::Start)
         .css_classes(["section-caption"])
         .build();
@@ -93,7 +93,7 @@ pub fn present_destructive_dialog<F>(
 
     if prompt.targets.len() > 8 {
         let more = gtk4::Label::builder()
-            .label(&format!("+ {} more target partition(s)", prompt.targets.len() - 8))
+            .label(format!("+ {} more target partition(s)", prompt.targets.len() - 8))
             .halign(gtk4::Align::Start)
             .css_classes(["dim-meta", "mono-sm"])
             .build();
