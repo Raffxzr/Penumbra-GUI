@@ -17,6 +17,7 @@ use relm4::prelude::*;
 use crate::config::{AntumbraConfig, GuiConfig};
 use crate::logger;
 use crate::models::{
+    BootSlotOption,
     BootloaderAction,
     DaLogLevelOption,
     DevInfoView,
@@ -257,6 +258,18 @@ pub enum AppMsg {
     DispatchPoke32 {
         address: u64,
         value: u32,
+    },
+    RequestGetActiveSlot,
+    RequestSetActiveSlot(BootSlotOption),
+    DispatchSetActiveSlot(BootSlotOption),
+    RequestDumpPgpt,
+    RequestSavePgpt,
+    ExportPgptToPath(PathBuf),
+    RequestFormatPartition {
+        partition: String,
+    },
+    DispatchFormatPartition {
+        partition: String,
     },
     SetLogFilter(LogFilter),
     ClearLogs,
@@ -1519,7 +1532,15 @@ impl Component for PenumbraApp {
             | AppMsg::DispatchPokeMemory { .. }
             | AppMsg::RequestPeek32 { .. }
             | AppMsg::RequestPoke32 { .. }
-            | AppMsg::DispatchPoke32 { .. } => {}
+            | AppMsg::DispatchPoke32 { .. }
+            | AppMsg::RequestGetActiveSlot
+            | AppMsg::RequestSetActiveSlot(_)
+            | AppMsg::DispatchSetActiveSlot(_)
+            | AppMsg::RequestDumpPgpt
+            | AppMsg::RequestSavePgpt
+            | AppMsg::ExportPgptToPath(_)
+            | AppMsg::RequestFormatPartition { .. }
+            | AppMsg::DispatchFormatPartition { .. } => {}
             AppMsg::CancelOperation => {
                 if let Some(ref mut transfer) = self.active_transfer {
                     transfer.cancelling = true;
