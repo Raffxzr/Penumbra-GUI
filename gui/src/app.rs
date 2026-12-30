@@ -30,6 +30,7 @@ use crate::models::{
     WorkspaceRoute,
 };
 use crate::ui::devinfo_header::DevInfoHeaderWidgets;
+use crate::ui::partition_search::PartitionSearchWidgets;
 use crate::ui::partition_toolbar::PartitionToolbarWidgets;
 use crate::ui::port_logging::PortLoggingWidgets;
 use crate::ui::preferences_dialog::present_preferences_dialog;
@@ -70,6 +71,7 @@ pub enum AppMsg {
     RebootDevice(BootMode),
     ShutdownDevice,
     RefreshPartitions,
+    FocusPartitionSearch,
     SetSearchQuery(String),
     TogglePartitionSelected {
         name: String,
@@ -130,6 +132,7 @@ pub struct PenumbraApp {
     pub partitions_page: gtk4::Box,
     pub devinfo_header: DevInfoHeaderWidgets,
     pub partition_toolbar: PartitionToolbarWidgets,
+    pub partition_search: PartitionSearchWidgets,
 }
 
 impl PenumbraApp {
@@ -311,8 +314,10 @@ impl Component for PenumbraApp {
             .build();
         let devinfo_header = DevInfoHeaderWidgets::new();
         let partition_toolbar = PartitionToolbarWidgets::new(&sender);
+        let partition_search = PartitionSearchWidgets::new(&sender);
         partitions_page.append(&devinfo_header.container);
         partitions_page.append(&partition_toolbar.container);
+        partitions_page.append(&partition_search.container);
         content_stack.add_named(
             &partitions_page,
             Some(route_stack_name(WorkspaceRoute::Partitions)),
@@ -363,6 +368,10 @@ impl Component for PenumbraApp {
                             sender.input(AppMsg::ToggleLogs(!logs_toggle_ref.is_active()));
                             return glib::Propagation::Stop;
                         }
+                        gdk::Key::f | gdk::Key::F => {
+                            sender.input(AppMsg::FocusPartitionSearch);
+                            return glib::Propagation::Stop;
+                        }
                         _ => {}
                     }
                 }
@@ -402,6 +411,7 @@ impl Component for PenumbraApp {
             partitions_page,
             devinfo_header,
             partition_toolbar,
+            partition_search,
         };
 
         log::info!("Penumbra-GUI initialized.");
@@ -555,6 +565,14 @@ impl Component for PenumbraApp {
                 if !self.busy && self.connection_state.is_connected() {
                     self.worker.send(WorkerInput::RefreshPartitions);
                 }
+            }
+            AppMsg::FocusPartitionSearch => {
+                if self.route == WorkspaceRoute::Partitions && self.connection_state.is_connected() {
+                    self.partition_search.focus_search();
+                }
+            }
+            AppMsg::SetSearchQuery(query) => {
+                self.search_query = query;
             }
             AppMsg::RequestReadSelected => {
                 let names = self.selected_partition_names();
@@ -713,8 +731,24 @@ impl Component for PenumbraApp {
         self.port_logging.update(&self.session, session_locked);
         self.devinfo_header.update(self.devinfo.as_ref());
         let selected_count = self.partitions.iter().filter(|row| row.selected).count();
+        let needle = self.search_query.trim().to_ascii_lowercase();
+        let visible_count = if needle.is_empty() {
+            self.partitions.len()
+        } else {
+            self.partitions
+                .iter()
+                .filter(|row| row.name.to_ascii_lowercase().contains(&needle))
+                .count()
+        };
         self.partition_toolbar.update(
             selected_count,
+            self.partitions.len(),
+            self.connection_state.is_connected(),
+            self.busy,
+        );
+        self.partition_search.update(
+            &self.search_query,
+            visible_count,
             self.partitions.len(),
             self.connection_state.is_connected(),
             self.busy,
