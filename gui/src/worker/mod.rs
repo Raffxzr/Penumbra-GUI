@@ -8,3 +8,4 @@ pub mod partitions;
 pub mod protocol;
 pub mod rpmb;
 pub mod scatter;
+pub mod storage_tools;

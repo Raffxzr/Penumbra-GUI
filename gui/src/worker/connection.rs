@@ -34,6 +34,12 @@ use crate::worker::partitions::{
 use crate::worker::protocol::{ConnectRequest, WorkerInput, WorkerOutput};
 use crate::worker::rpmb::{handle_erase_rpmb, handle_read_rpmb, handle_write_rpmb};
 use crate::worker::scatter::handle_flash_scatter_items;
+use crate::worker::storage_tools::{
+    handle_dump_pgpt,
+    handle_format_partition,
+    handle_get_active_slot,
+    handle_set_active_slot,
+};
 
 const PORT_POLL_INTERVAL: Duration = Duration::from_millis(120);
 const DEVICE_PROBE_INTERVAL: Duration = Duration::from_secs(1);
@@ -444,6 +450,24 @@ fn run_device_session(
             }
             WorkerInput::PokeRegister32 { address, value } => {
                 handle_poke_register32(&mut dev, address, value, out_tx);
+            }
+            WorkerInput::GetActiveSlot => {
+                handle_get_active_slot(&mut dev, out_tx);
+            }
+            WorkerInput::SetActiveSlot(slot) => {
+                handle_set_active_slot(&mut dev, slot, out_tx);
+            }
+            WorkerInput::DumpPgpt => {
+                handle_dump_pgpt(&mut dev, &mut partitions, out_tx);
+            }
+            WorkerInput::FormatPartition { partition } => {
+                handle_format_partition(
+                    &mut dev,
+                    &mut partitions,
+                    &partition,
+                    out_tx,
+                    cancel_flag,
+                );
             }
             WorkerInput::Reboot(mode) => {
                 log::info!("Sending reboot command ({mode:?})...");
